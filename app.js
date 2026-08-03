@@ -5,9 +5,13 @@ const HISTORY_RETENTION_DAYS = 21;
 const state = {
   selectedDate: todayISO(),
   currentView: "tasks",
-  selectedConsistencySpan: 7,
   selectedHistoryDate: "",
   onboardingForcedOpen: false,
+  lineClearPulse: [],
+  lineClearTimer: 0,
+  newTaskPulse: [],
+  newTaskTimer: 0,
+  shouldFocusTaskEntry: false,
   days: loadDays(),
   templates: loadTemplates()
 };
@@ -31,10 +35,7 @@ const elements = {
   templateList: document.querySelector("#templateList"),
   viewTabs: [...document.querySelectorAll(".view-tab")],
   viewPanels: [...document.querySelectorAll(".view-panel")],
-  consistencyTabs: [...document.querySelectorAll(".consistency-tab")],
-  statStreak: document.querySelector("#statStreak"),
-  statConsistencyValue: document.querySelector("#statConsistencyValue"),
-  statConsistencyNote: document.querySelector("#statConsistencyNote"),
+  statsChart: document.querySelector("#statsChart"),
   statsHistory: document.querySelector("#statsHistory"),
   taskCardTemplate: document.querySelector("#taskCardTemplate")
 };
@@ -63,12 +64,6 @@ function init() {
       render();
     });
   });
-  elements.consistencyTabs.forEach((button) => {
-    button.addEventListener("click", () => {
-      state.selectedConsistencySpan = Number(button.dataset.span) || 7;
-      renderStats(ensureDay(state.selectedDate));
-    });
-  });
   render();
 }
 
@@ -83,6 +78,13 @@ function render() {
   renderStats(day);
   renderTemplates();
   renderHistoryDetail();
+
+  if (state.shouldFocusTaskEntry && !elements.taskEntry.disabled) {
+    state.shouldFocusTaskEntry = false;
+    window.requestAnimationFrame(() => {
+      elements.taskEntry.focus();
+    });
+  }
 }
 
 function renderOnboarding() {
@@ -107,11 +109,13 @@ function renderViewState() {
 function renderGrid(day) {
   elements.grid.innerHTML = "";
   const tasks = normalizeTasks(day.cells, day.size * day.size);
+  const hasActiveTasks = tasks.some((task) => task.text.trim());
 
   tasks.forEach((task, index) => {
     const node = elements.taskCardTemplate.content.firstElementChild.cloneNode(true);
     const checkbox = node.querySelector(".task-check");
     const checkmark = node.querySelector(".checkmark");
+    const deleteButton = node.querySelector(".task-delete");
     const text = node.querySelector(".task-text");
     const column = index % day.size;
     const row = Math.floor(index / day.size);
@@ -124,19 +128,33 @@ function renderGrid(day) {
       node.classList.add("edge-bottom");
     }
 
+    if (state.lineClearPulse.includes(index)) {
+      node.classList.add("cell-cleared");
+    }
+
+    if (state.newTaskPulse.includes(index)) {
+      node.classList.add("cell-added");
+    }
+
     checkbox.checked = task.done;
     checkbox.id = `task-check-${index}`;
     checkmark.setAttribute("for", checkbox.id);
     checkbox.setAttribute("aria-label", `Task ${index + 1}: completed`);
     checkbox.disabled = !task.text.trim();
+    deleteButton.disabled = !task.text.trim();
     text.value = task.text;
     text.disabled = !task.text.trim();
     text.readOnly = !task.text.trim();
     text.setAttribute("aria-label", `Task ${index + 1}: text`);
     text.classList.toggle("empty", !task.text.trim());
+    node.classList.toggle("is-empty", !task.text.trim());
 
     checkbox.addEventListener("change", () => {
       toggleTaskDone(index, checkbox.checked);
+    });
+
+    deleteButton.addEventListener("click", () => {
+      deleteTask(index);
     });
 
     text.addEventListener("blur", () => {
@@ -157,6 +175,18 @@ function renderGrid(day) {
 
     elements.grid.appendChild(node);
   });
+
+  elements.grid.classList.toggle("line-cleared", state.lineClearPulse.length > 0);
+
+  if (!hasActiveTasks) {
+    const empty = document.createElement("div");
+    empty.className = "grid-empty-state";
+    empty.innerHTML = `
+      <strong>Start with your first task</strong>
+      <span>Add one below and it will land in the square.</span>
+    `;
+    elements.grid.appendChild(empty);
+  }
 }
 
 function renderComposer(day) {
@@ -164,42 +194,126 @@ function renderComposer(day) {
   elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "slot" : "slots"}`;
   elements.taskEntry.disabled = openSlots === 0;
   elements.taskHint.textContent = openSlots === 0
-    ? "Complete a full line to open new space."
-    : "Each new task lands in a random empty cell.";
+    ? "Complete a line to reopen space."
+    : "Random open cell.";
   renderTaskSuggestions(getTypedTaskQuery());
 }
 
 function renderStats(day) {
-  elements.statStreak.textContent = `${getCurrentStreak(state.days)} days`;
-  renderConsistencyTabs();
-  renderConsistencyMetric(
-    state.selectedConsistencySpan,
-    elements.statConsistencyValue,
-    elements.statConsistencyNote
-  );
+  renderStatsChart();
   renderStatsHistory();
 }
 
-function renderConsistencyMetric(span, valueElement, noteElement) {
-  if (hasFullDayWindow(state.days, span)) {
-    valueElement.textContent = `${getAverageCompletionRate(state.days, span)}%`;
-    noteElement.textContent = `Average daily completion across the last ${span} days.`;
-    return;
+function renderStatsChart() {
+  elements.statsChart.innerHTML = "";
+
+  const points = [];
+  const monthNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+  for (let offset = HISTORY_RETENTION_DAYS - 1; offset >= 0; offset -= 1) {
+    const date = shiftISODate(todayISO(), -offset);
+    const day = state.days[date];
+    points.push({ date, count: getClosedTasksForDay(day).length });
   }
 
-  valueElement.textContent = "Soon";
-  noteElement.textContent = `Appears after your first full ${span} days.`;
-}
+  const maxCount = Math.max(1, ...points.map((point) => point.count));
+  const chartWidth = 640;
+  const chartHeight = 180;
+  const padding = { top: 24, right: 12, bottom: 36, left: 12 };
+  const plotWidth = chartWidth - padding.left - padding.right;
+  const plotHeight = chartHeight - padding.top - padding.bottom;
+  const stepX = points.length > 1 ? plotWidth / (points.length - 1) : plotWidth;
 
-function renderConsistencyTabs() {
-  elements.consistencyTabs.forEach((button) => {
-    const span = Number(button.dataset.span) || 7;
-    const isActive = span === state.selectedConsistencySpan;
-    button.classList.toggle("active", isActive);
-    button.setAttribute("aria-selected", String(isActive));
+  const coordinates = points.map((point, index) => {
+    const ratio = maxCount === 0 ? 0 : point.count / maxCount;
+    const x = padding.left + (stepX * index);
+    const y = padding.top + (plotHeight - (ratio * plotHeight));
+    return { ...point, x, y };
   });
-}
 
+  const linePath = coordinates
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
+    .join(" ");
+  const areaPath = `${linePath} L ${coordinates[coordinates.length - 1].x.toFixed(2)} ${(padding.top + plotHeight).toFixed(2)} L ${coordinates[0].x.toFixed(2)} ${(padding.top + plotHeight).toFixed(2)} Z`;
+  const weekSeparators = [];
+
+  for (let index = 6; index < coordinates.length - 1; index += 7) {
+    weekSeparators.push(coordinates[index].x + (stepX / 2));
+  }
+
+  const monthSegments = [];
+
+  coordinates.forEach((point, index) => {
+    const monthIndex = Number(point.date.slice(5, 7)) - 1;
+    const lastSegment = monthSegments[monthSegments.length - 1];
+
+    if (!lastSegment || lastSegment.monthIndex !== monthIndex) {
+      monthSegments.push({ monthIndex, start: index, end: index });
+      return;
+    }
+
+    lastSegment.end = index;
+  });
+
+  const labelIndexes = new Set();
+  const maxIndex = points.findIndex((point) => point.count === maxCount);
+  const lastNonZeroIndex = (() => {
+    for (let index = points.length - 1; index >= 0; index -= 1) {
+      if (points[index].count > 0) {
+        return index;
+      }
+    }
+    return -1;
+  })();
+
+  labelIndexes.add(0);
+  labelIndexes.add(points.length - 1);
+  if (maxIndex >= 0) {
+    labelIndexes.add(maxIndex);
+  }
+  if (lastNonZeroIndex >= 0) {
+    labelIndexes.add(lastNonZeroIndex);
+  }
+
+  const svg = `
+    <svg class="stats-chart-svg" viewBox="0 0 ${chartWidth} ${chartHeight}" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="statsAreaFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(216, 100, 69, 0.34)"></stop>
+          <stop offset="100%" stop-color="rgba(216, 100, 69, 0.04)"></stop>
+        </linearGradient>
+      </defs>
+      <line x1="${padding.left}" y1="${(padding.top + plotHeight).toFixed(2)}" x2="${(padding.left + plotWidth).toFixed(2)}" y2="${(padding.top + plotHeight).toFixed(2)}" class="stats-chart-baseline"></line>
+      ${weekSeparators.map((x) => `
+        <line x1="${x.toFixed(2)}" y1="${padding.top}" x2="${x.toFixed(2)}" y2="${(padding.top + plotHeight).toFixed(2)}" class="stats-chart-weekline"></line>
+      `).join("")}
+      <path d="${areaPath}" class="stats-chart-area"></path>
+      <path d="${linePath}" class="stats-chart-line"></path>
+      ${coordinates.map((point, index) => `
+        <g class="stats-chart-point${point.date === todayISO() ? " today" : ""}">
+          ${labelIndexes.has(index) ? `<text x="${point.x.toFixed(2)}" y="${Math.max(14, point.y - 10).toFixed(2)}" class="stats-chart-label">${point.count}</text>` : ""}
+          <circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${point.date === todayISO() ? 5.5 : 4.5}" class="stats-chart-dot"></circle>
+          <circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${point.date === todayISO() ? 9 : 0}" class="stats-chart-halo"></circle>
+          <title>${formatShortDate(point.date)}: ${point.count}</title>
+        </g>
+      `).join("")}
+      ${monthSegments.map((segment) => {
+        const startX = coordinates[segment.start].x;
+        const endX = coordinates[segment.end].x;
+        const centerX = (startX + endX) / 2;
+        return `
+          <text x="${centerX.toFixed(2)}" y="${(chartHeight - 8).toFixed(2)}" class="stats-chart-month">${monthNames[segment.monthIndex]}</text>
+        `;
+      }).join("")}
+    </svg>
+  `;
+
+  elements.statsChart.innerHTML = svg;
+  elements.statsChart.setAttribute(
+    "aria-label",
+    `21-day chart from ${formatShortDate(points[0].date)} to ${formatShortDate(points[points.length - 1].date)}`
+  );
+}
 function renderTemplates() {
   elements.templateList.innerHTML = "";
 
@@ -216,8 +330,15 @@ function renderTemplates() {
     item.className = "template-item";
     item.innerHTML = `
       <p>${template.text}</p>
-      <button class="template-remove" type="button" aria-label="Delete typical task">−</button>
+      <div class="template-actions">
+        <button class="template-use" type="button" aria-label="Use typical task">Use</button>
+        <button class="template-remove" type="button" aria-label="Delete typical task">−</button>
+      </div>
     `;
+
+    item.querySelector(".template-use").addEventListener("click", () => {
+      useTemplate(template.text);
+    });
 
     item.querySelector(".template-remove").addEventListener("click", () => {
       removeTemplate(template.id);
@@ -389,12 +510,24 @@ function handleTaskSubmit(event) {
     return;
   }
 
+  const added = addTaskToBoard(text);
+
+  if (!added) {
+    return;
+  }
+
+  elements.taskEntry.value = "";
+  renderTaskSuggestions("");
+  render();
+}
+
+function addTaskToBoard(text) {
   const day = ensureDay(state.selectedDate);
   const openIndexes = getOpenCellIndexes(day.cells);
 
   if (!openIndexes.length) {
     renderComposer(day);
-    return;
+    return false;
   }
 
   const randomIndex = openIndexes[Math.floor(Math.random() * openIndexes.length)];
@@ -406,9 +539,9 @@ function handleTaskSubmit(event) {
     draft.createdTotal += 1;
   });
 
-  elements.taskEntry.value = "";
-  renderTaskSuggestions("");
-  render();
+  triggerNewTaskFeedback(randomIndex);
+  queueTaskEntryFocus();
+  return true;
 }
 
 function handleTemplateSubmit(event) {
@@ -439,6 +572,17 @@ function removeTemplate(id) {
   saveTemplates();
   renderTemplates();
   renderTaskSuggestions(elements.taskEntry.value);
+}
+
+function useTemplate(text) {
+  state.currentView = "tasks";
+  elements.taskEntry.value = "";
+  const added = addTaskToBoard(text);
+  renderTaskSuggestions("");
+
+  if (added) {
+    render();
+  }
 }
 
 function toggleTaskDone(index, done) {
@@ -498,6 +642,27 @@ function commitTaskText(index, previousText, nextText) {
   render();
 }
 
+function deleteTask(index) {
+  updateDay(state.selectedDate, (day) => {
+    const cells = normalizeTasks(day.cells, day.size * day.size);
+    const previous = cells[index];
+
+    if (!previous.text.trim()) {
+      return;
+    }
+
+    if (previous.done) {
+      day.completedTotal = Math.max(0, day.completedTotal - 1);
+    }
+
+    cells[index] = emptyTask();
+    day.cells = cells;
+  });
+
+  queueTaskEntryFocus();
+  render();
+}
+
 function clearCompletedLines(day) {
   const cells = normalizeTasks(day.cells, day.size * day.size);
   const lineIndexes = getCompletedLineIndexes(cells, day.size);
@@ -524,6 +689,41 @@ function clearCompletedLines(day) {
     day.size * day.size,
     [...lineIndexes]
   );
+
+  triggerLineClearFeedback([...lineIndexes]);
+}
+
+function triggerLineClearFeedback(indexes) {
+  state.lineClearPulse = indexes;
+  queueTaskEntryFocus();
+
+  if (state.lineClearTimer) {
+    window.clearTimeout(state.lineClearTimer);
+  }
+
+  state.lineClearTimer = window.setTimeout(() => {
+    state.lineClearPulse = [];
+    state.lineClearTimer = 0;
+    render();
+  }, 650);
+}
+
+function triggerNewTaskFeedback(index) {
+  state.newTaskPulse = [index];
+
+  if (state.newTaskTimer) {
+    window.clearTimeout(state.newTaskTimer);
+  }
+
+  state.newTaskTimer = window.setTimeout(() => {
+    state.newTaskPulse = [];
+    state.newTaskTimer = 0;
+    render();
+  }, 520);
+}
+
+function queueTaskEntryFocus() {
+  state.shouldFocusTaskEntry = true;
 }
 
 function getCompletedLineIndexes(cells, size) {
@@ -580,18 +780,18 @@ function renderStatsHistory() {
   for (let offset = 0; offset < HISTORY_RETENTION_DAYS; offset += 1) {
     const date = shiftISODate(todayISO(), -offset);
     const day = state.days[date];
-    const completionRate = getCompletionRate(day);
+    const closedCount = getClosedTasksForDay(day).length;
     const activeLevel = getHistoryIntensity(day);
     const item = document.createElement("article");
 
     item.className = `history-item level-${activeLevel}`;
     item.innerHTML = `
       <strong>${formatShortDate(date)}</strong>
-      <span>${completionRate}%</span>
+      <span>${closedCount}</span>
     `;
     item.setAttribute(
       "aria-label",
-      `${formatAccessibleDate(date)}: ${completionRate}% complete`
+      `${formatAccessibleDate(date)}: ${closedCount} closed tasks`
     );
     item.addEventListener("click", () => {
       openHistoryDetail(date);

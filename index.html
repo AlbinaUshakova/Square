@@ -17,19 +17,19 @@
       <div class="onboarding-steps">
         <div class="onboarding-step">
           <strong>1. Add a task</strong>
-          <p>Type below and send a task into the square. It appears in a random open cell.</p>
+          <p>Type below and send a task into a random open cell.</p>
         </div>
         <div class="onboarding-step">
           <strong>2. Save typical tasks</strong>
-          <p>Open the Tasks tab to save recurring tasks. Later they appear by the first letters while you type.</p>
+          <p>Open Library to save recurring tasks or send one straight into today’s square with Use.</p>
         </div>
         <div class="onboarding-step">
           <strong>3. Clear a line</strong>
-          <p>Mark tasks done. When a full row, column, or diagonal is completed, that line disappears.</p>
+          <p>Mark tasks done. A full row, column, or diagonal clears automatically.</p>
         </div>
         <div class="onboarding-step">
           <strong>4. Review your days</strong>
-          <p>Open Stats and tap any day in the 21-day history to see which tasks were closed there.</p>
+          <p>Open Stats to see your 21-day chart and tap any day to review closed tasks.</p>
         </div>
       </div>
       <div class="onboarding-actions">
@@ -44,7 +44,7 @@
         <div class="view-switch" role="tablist" aria-label="App sections">
           <button class="view-tab active" id="tasksTab" data-view="tasks" type="button" role="tab" aria-selected="true">Square</button>
           <button class="view-tab" id="statsTab" data-view="stats" type="button" role="tab" aria-selected="false">Stats</button>
-          <button class="view-tab" id="templatesTab" data-view="templates" type="button" role="tab" aria-selected="false">Tasks</button>
+          <button class="view-tab" id="templatesTab" data-view="templates" type="button" role="tab" aria-selected="false">Library</button>
         </div>
         <button id="helpButton" class="help-button" type="button" aria-label="Open onboarding">?</button>
       </div>
@@ -63,11 +63,11 @@
               <span id="openSlots" class="muted">0 open slots</span>
             </div>
             <form id="taskForm" class="task-form">
-              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task for the square" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
+              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Add task</button>
             </form>
             <div id="taskSuggestions" class="task-suggestions" aria-live="polite"></div>
-            <p id="taskHint" class="task-hint">Complete a full line to open new space.</p>
+            <p id="taskHint" class="task-hint">Random open cell.</p>
             </section>
           </section>
         </div>
@@ -75,29 +75,12 @@
 
       <section class="view-panel" data-view-panel="stats" role="tabpanel" aria-labelledby="statsTab">
         <section class="panel">
-          <div class="panel-head">
-            <h2>Stats</h2>
-          </div>
-          <div class="stats-grid">
-            <div class="stat-card">
-              <span>Current streak</span>
-              <strong id="statStreak">0 days</strong>
-              <p class="stat-note">How many days in a row you completed at least one task.</p>
-            </div>
-            <div class="stat-card">
-              <span>Consistency</span>
-              <div class="consistency-switch" role="tablist" aria-label="Consistency range">
-                <button class="consistency-tab active" id="consistencyTab7" data-span="7" type="button" role="tab" aria-selected="true">7</button>
-                <button class="consistency-tab" id="consistencyTab14" data-span="14" type="button" role="tab" aria-selected="false">14</button>
-                <button class="consistency-tab" id="consistencyTab21" data-span="21" type="button" role="tab" aria-selected="false">21</button>
-              </div>
-              <strong id="statConsistencyValue">Soon</strong>
-              <p id="statConsistencyNote" class="stat-note">Appears after your first full 7 days.</p>
-            </div>
+          <div class="stats-chart-block">
+            <div id="statsChart" class="stats-chart" aria-label="21-day chart" role="img"></div>
           </div>
           <div class="history-block">
             <div class="history-head">
-              <h3>21-day view</h3>
+              <h2>21-day view</h2>
               <p class="history-meta">Stored for 21 days.</p>
             </div>
             <div id="statsHistory" class="history-list"></div>
@@ -111,7 +94,7 @@
             <div class="composer-head">
               <h2 id="templateTitle">Typical tasks</h2>
             </div>
-            <p class="template-copy">Save recurring tasks here, so they appear by the first letters when you type in the square.</p>
+            <p class="template-copy">Save recurring tasks here, so they appear by the first letters while you type in the square.</p>
             <form id="templateForm" class="task-form">
               <input id="templateEntry" class="task-entry" type="text" maxlength="120" placeholder="Add a typical task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Save task</button>
@@ -134,6 +117,7 @@
     <div class="task-cell">
       <input type="checkbox" class="task-check">
       <label class="checkmark"></label>
+      <button class="task-delete" type="button" aria-label="Delete task">×</button>
       <textarea class="task-text" maxlength="120" rows="3" spellcheck="false"></textarea>
     </div>
   </template>
