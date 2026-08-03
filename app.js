@@ -1,7 +1,6 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
 const HISTORY_RETENTION_DAYS = 21;
-const ONBOARDING_KEY = "day-grid-onboarding-seen";
 
 const state = {
   selectedDate: todayISO(),
@@ -10,13 +9,13 @@ const state = {
   selectedHistoryDate: "",
   onboardingForcedOpen: false,
   days: loadDays(),
-  templates: loadTemplates(),
-  onboardingSeen: localStorage.getItem(ONBOARDING_KEY) === "true"
+  templates: loadTemplates()
 };
 
 const elements = {
   onboarding: document.querySelector("#onboarding"),
   onboardingClose: document.querySelector("#onboardingClose"),
+  onboardingDismiss: document.querySelector("#onboardingDismiss"),
   helpButton: document.querySelector("#helpButton"),
   historyDetail: document.querySelector("#historyDetail"),
   historyDetailTitle: document.querySelector("#historyDetailTitle"),
@@ -46,6 +45,7 @@ function init() {
   ensureDay(state.selectedDate);
 
   elements.onboardingClose.addEventListener("click", closeOnboarding);
+  elements.onboardingDismiss.addEventListener("click", closeOnboarding);
   elements.helpButton.addEventListener("click", openOnboarding);
   elements.historyDetail.addEventListener("click", (event) => {
     if (event.target === elements.historyDetail) {
@@ -86,7 +86,7 @@ function render() {
 }
 
 function renderOnboarding() {
-  const isVisible = !state.onboardingSeen || state.onboardingForcedOpen;
+  const isVisible = state.onboardingForcedOpen;
   elements.onboarding.classList.toggle("visible", isVisible);
   elements.onboarding.setAttribute("aria-hidden", String(!isVisible));
 }
@@ -372,8 +372,6 @@ function saveTemplates() {
 
 function closeOnboarding() {
   state.onboardingForcedOpen = false;
-  state.onboardingSeen = true;
-  localStorage.setItem(ONBOARDING_KEY, "true");
   renderOnboarding();
 }
 

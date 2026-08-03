@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Day Grid</title>
+  <title>Square</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
   <link rel="apple-touch-icon" href="assets/logo.png">
   <link rel="stylesheet" href="styles.css">
@@ -11,6 +11,7 @@
 <body>
   <div id="onboarding" class="onboarding" aria-hidden="true">
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
+      <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close onboarding">×</button>
       <p class="onboarding-kicker">How It Works</p>
       <h1 id="onboardingTitle">Fill the square. Clear the line.</h1>
       <div class="onboarding-steps">
@@ -23,15 +24,11 @@
           <p>Open the Tasks tab to save recurring tasks. Later they appear by the first letters while you type.</p>
         </div>
         <div class="onboarding-step">
-          <strong>3. Edit in place</strong>
-          <p>Tap the text inside a filled cell to update the task without leaving the board.</p>
-        </div>
-        <div class="onboarding-step">
-          <strong>4. Clear a line</strong>
+          <strong>3. Clear a line</strong>
           <p>Mark tasks done. When a full row, column, or diagonal is completed, that line disappears.</p>
         </div>
         <div class="onboarding-step">
-          <strong>5. Review your days</strong>
+          <strong>4. Review your days</strong>
           <p>Open Stats and tap any day in the 21-day history to see which tasks were closed there.</p>
         </div>
       </div>
