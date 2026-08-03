@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
   <title>Square</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
   <link rel="apple-touch-icon" href="assets/logo.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="onboarding" class="onboarding" aria-hidden="true">
+  <div id="onboarding" class="onboarding" aria-hidden="true" hidden>
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
       <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close onboarding">×</button>
       <p class="onboarding-kicker">How It Works</p>
@@ -63,7 +63,7 @@
               <span id="openSlots" class="muted">0 open slots</span>
             </div>
             <form id="taskForm" class="task-form">
-              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task for the square">
+              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task for the square" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Add task</button>
             </form>
             <div id="taskSuggestions" class="task-suggestions" aria-live="polite"></div>
@@ -113,7 +113,7 @@
             </div>
             <p class="template-copy">Save recurring tasks here, so they appear by the first letters when you type in the square.</p>
             <form id="templateForm" class="task-form">
-              <input id="templateEntry" class="task-entry" type="text" maxlength="120" placeholder="Add a typical task">
+              <input id="templateEntry" class="task-entry" type="text" maxlength="120" placeholder="Add a typical task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Save task</button>
             </form>
             <div id="templateList" class="template-list"></div>

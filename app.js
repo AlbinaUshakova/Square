@@ -87,6 +87,7 @@ function render() {
 
 function renderOnboarding() {
   const isVisible = state.onboardingForcedOpen;
+  elements.onboarding.hidden = !isVisible;
   elements.onboarding.classList.toggle("visible", isVisible);
   elements.onboarding.setAttribute("aria-hidden", String(!isVisible));
 }
