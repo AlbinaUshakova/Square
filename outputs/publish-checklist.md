@@ -34,7 +34,7 @@
 - support URL: `/support.html`
 
 ## Store submission prep
-- replace placeholder support contact on `support.html`
+- verify the public support contact is correct on `support.html`
 - use the final public privacy URL in store forms
 - use the final public support URL in store forms
 - capture final screenshots from the deployed build, not localhost

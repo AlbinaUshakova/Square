@@ -1,0 +1,8 @@
+{
+  "appId": "com.albinaushakova.square",
+  "appName": "Square",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
