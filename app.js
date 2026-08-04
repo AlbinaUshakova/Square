@@ -1,17 +1,33 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
+const ONBOARDING_SEEN_KEY = "day-grid-onboarding-seen-v1";
 const HISTORY_RETENTION_DAYS = 21;
+const GRID_SIZE = 3;
+const GRID_CELLS = GRID_SIZE * GRID_SIZE;
+const LINE_DEFINITIONS = buildLineDefinitions(GRID_SIZE);
 
 const state = {
   selectedDate: todayISO(),
   currentView: "tasks",
   selectedHistoryDate: "",
+  selectedStatsDate: "",
   onboardingForcedOpen: false,
+  onboardingContext: "manual",
+  dayPlannerDismissedForDate: "",
+  isTaskEntryComposing: false,
+  editingTaskIndex: -1,
+  selectedTaskDetail: null,
+  movingTaskIndex: -1,
   lineClearPulse: [],
   lineClearTimer: 0,
   newTaskPulse: [],
   newTaskTimer: 0,
+  toast: null,
+  toastTimer: 0,
+  pendingUndoTask: null,
   shouldFocusTaskEntry: false,
+  editingTemplateId: "",
+  templateConfirmRemoveId: "",
   days: loadDays(),
   templates: loadTemplates()
 };
@@ -22,21 +38,41 @@ const elements = {
   onboardingDismiss: document.querySelector("#onboardingDismiss"),
   helpButton: document.querySelector("#helpButton"),
   historyDetail: document.querySelector("#historyDetail"),
+  historyDetailClose: document.querySelector("#historyDetailClose"),
   historyDetailTitle: document.querySelector("#historyDetailTitle"),
+  historyDetailMeta: document.querySelector("#historyDetailMeta"),
+  historyDetailBoard: document.querySelector("#historyDetailBoard"),
   historyDetailList: document.querySelector("#historyDetailList"),
+  taskDetail: document.querySelector("#taskDetail"),
+  taskDetailClose: document.querySelector("#taskDetailClose"),
+  taskDetailText: document.querySelector("#taskDetailText"),
+  dayPlanner: document.querySelector("#dayPlanner"),
+  dayPlannerClose: document.querySelector("#dayPlannerClose"),
+  dayPlannerList: document.querySelector("#dayPlannerList"),
   grid: document.querySelector("#grid"),
+  mobileProgressMeta: document.querySelector("#mobileProgressMeta"),
+  mobileProgressSummary: document.querySelector("#mobileProgressSummary"),
+  progressMeta: document.querySelector("#progressMeta"),
+  progressSummary: document.querySelector("#progressSummary"),
+  progressDetail: document.querySelector("#progressDetail"),
+  composer: document.querySelector(".composer"),
   openSlots: document.querySelector("#openSlots"),
   taskForm: document.querySelector("#taskForm"),
+  taskFullState: document.querySelector("#taskFullState"),
   taskEntry: document.querySelector("#taskEntry"),
   taskSuggestions: document.querySelector("#taskSuggestions"),
   taskHint: document.querySelector("#taskHint"),
+  taskHintTask: document.querySelector("#taskHintTask"),
+  taskPlacement: document.querySelector("#taskPlacement"),
   templateForm: document.querySelector("#templateForm"),
   templateEntry: document.querySelector("#templateEntry"),
   templateList: document.querySelector("#templateList"),
   viewTabs: [...document.querySelectorAll(".view-tab")],
   viewPanels: [...document.querySelectorAll(".view-panel")],
+  statsOverview: document.querySelector("#statsOverview"),
   statsChart: document.querySelector("#statsChart"),
   statsHistory: document.querySelector("#statsHistory"),
+  toast: document.querySelector("#toast"),
   taskCardTemplate: document.querySelector("#taskCardTemplate")
 };
 
@@ -48,15 +84,34 @@ function init() {
   elements.onboardingClose.addEventListener("click", closeOnboarding);
   elements.onboardingDismiss.addEventListener("click", closeOnboarding);
   elements.helpButton.addEventListener("click", openOnboarding);
+  elements.historyDetailClose.addEventListener("click", closeHistoryDetail);
+  elements.taskDetailClose.addEventListener("click", closeTaskDetail);
+  elements.dayPlannerClose.addEventListener("click", closeDayPlanner);
   elements.historyDetail.addEventListener("click", (event) => {
     if (event.target === elements.historyDetail) {
       closeHistoryDetail();
     }
   });
-  elements.taskForm.addEventListener("submit", handleTaskSubmit);
-  elements.taskEntry.addEventListener("input", (event) => {
-    handleTaskEntryInput(event);
+  elements.taskDetail.addEventListener("click", (event) => {
+    if (event.target === elements.taskDetail) {
+      closeTaskDetail();
+    }
   });
+  elements.dayPlanner.addEventListener("click", (event) => {
+    if (event.target === elements.dayPlanner) {
+      closeDayPlanner();
+    }
+  });
+  elements.taskForm.addEventListener("submit", handleTaskSubmit);
+  elements.taskEntry.addEventListener("input", handleTaskEntryInput);
+  elements.taskEntry.addEventListener("compositionstart", () => {
+    state.isTaskEntryComposing = true;
+  });
+  elements.taskEntry.addEventListener("compositionend", () => {
+    state.isTaskEntryComposing = false;
+    handleTaskEntryInput();
+  });
+  elements.taskEntry.addEventListener("keydown", handleTaskEntryKeydown);
   elements.templateForm.addEventListener("submit", handleTemplateSubmit);
   elements.viewTabs.forEach((button) => {
     button.addEventListener("click", () => {
@@ -64,6 +119,12 @@ function init() {
       render();
     });
   });
+  document.addEventListener("keydown", handleGlobalKeydown);
+  registerServiceWorker();
+  if (!hasSeenOnboarding()) {
+    state.onboardingContext = "initial";
+    state.onboardingForcedOpen = true;
+  }
   render();
 }
 
@@ -72,12 +133,14 @@ function render() {
   elements.grid.dataset.size = String(day.size);
   renderOnboarding();
   renderViewState();
-
   renderGrid(day);
   renderComposer(day);
-  renderStats(day);
+  renderStats();
   renderTemplates();
   renderHistoryDetail();
+  renderTaskDetail();
+  renderDayPlanner(day);
+  renderToast();
 
   if (state.shouldFocusTaskEntry && !elements.taskEntry.disabled) {
     state.shouldFocusTaskEntry = false;
@@ -92,6 +155,7 @@ function renderOnboarding() {
   elements.onboarding.hidden = !isVisible;
   elements.onboarding.classList.toggle("visible", isVisible);
   elements.onboarding.setAttribute("aria-hidden", String(!isVisible));
+  elements.onboardingClose.textContent = state.onboardingContext === "initial" ? "START" : "GOT IT";
 }
 
 function renderViewState() {
@@ -108,17 +172,25 @@ function renderViewState() {
 
 function renderGrid(day) {
   elements.grid.innerHTML = "";
-  const tasks = normalizeTasks(day.cells, day.size * day.size);
+  const recommendation = getRecommendedTask(day);
+  const tasks = normalizeTasks(day.cells, GRID_CELLS);
   const hasActiveTasks = tasks.some((task) => task.text.trim());
 
   tasks.forEach((task, index) => {
     const node = elements.taskCardTemplate.content.firstElementChild.cloneNode(true);
     const checkbox = node.querySelector(".task-check");
     const checkmark = node.querySelector(".checkmark");
-    const deleteButton = node.querySelector(".task-delete");
-    const text = node.querySelector(".task-text");
+    const doneBadge = node.querySelector(".task-done-badge");
+    const removeButton = node.querySelector(".task-remove-button");
+    const taskCopy = node.querySelector(".task-copy");
+    const textDisplay = node.querySelector(".task-text-display");
+    const textEditor = node.querySelector(".task-text-editor");
     const column = index % day.size;
     const row = Math.floor(index / day.size);
+    const isMoveTarget = state.movingTaskIndex !== -1 && !task.text.trim();
+    const isRecommended = recommendation?.index === index;
+    const hasText = Boolean(task.text.trim());
+    const isEditing = state.editingTaskIndex === index;
 
     if (column === day.size - 1) {
       node.classList.add("edge-right");
@@ -136,40 +208,93 @@ function renderGrid(day) {
       node.classList.add("cell-added");
     }
 
+    node.classList.toggle("is-empty", !task.text.trim());
+    node.classList.toggle("is-done", task.done && task.text.trim());
+    node.classList.toggle("is-suggested", isMoveTarget);
+    node.classList.toggle("is-recommended", isRecommended);
+    node.classList.toggle("is-editing", isEditing);
+    node.dataset.cellLabel = formatCellLabel(index);
+    node.dataset.cellIndex = String(index);
+
     checkbox.checked = task.done;
     checkbox.id = `task-check-${index}`;
+    checkbox.disabled = !hasText;
+    checkbox.setAttribute("aria-label", hasText ? `Mark "${task.text}" as done` : `Task ${index + 1}: completed`);
     checkmark.setAttribute("for", checkbox.id);
-    checkbox.setAttribute("aria-label", `Task ${index + 1}: completed`);
-    checkbox.disabled = !task.text.trim();
-    deleteButton.disabled = !task.text.trim();
-    text.value = task.text;
-    text.disabled = !task.text.trim();
-    text.readOnly = !task.text.trim();
-    text.setAttribute("aria-label", `Task ${index + 1}: text`);
-    text.classList.toggle("empty", !task.text.trim());
-    node.classList.toggle("is-empty", !task.text.trim());
+
+    removeButton.disabled = !hasText;
+    removeButton.dataset.cellIndex = String(index);
+    removeButton.setAttribute("aria-label", hasText ? `Remove task: ${task.text}` : "Remove task");
+    taskCopy.tabIndex = hasText ? 0 : -1;
+    taskCopy.setAttribute("role", "button");
+    taskCopy.setAttribute("aria-pressed", String(Boolean(task.done && hasText)));
+    taskCopy.setAttribute("aria-label", hasText ? `Toggle task complete: ${task.text}` : `Task ${index + 1}`);
+    textDisplay.textContent = task.text;
+    textDisplay.title = task.text;
+    textDisplay.hidden = isEditing || !hasText;
+    textEditor.value = task.text;
+    textEditor.title = task.text;
+    textEditor.disabled = !hasText;
+    textEditor.hidden = !isEditing;
+    textEditor.readOnly = !isEditing;
+    textEditor.setAttribute("aria-label", hasText ? `Edit task: ${task.text}` : `Task ${index + 1}: text`);
+    doneBadge.hidden = !(task.done && hasText);
 
     checkbox.addEventListener("change", () => {
       toggleTaskDone(index, checkbox.checked);
     });
 
-    deleteButton.addEventListener("click", () => {
+    removeButton.addEventListener("click", (event) => {
+      event.stopPropagation();
       deleteTask(index);
     });
 
-    text.addEventListener("blur", () => {
-      commitTaskText(index, task.text, text.value);
+    taskCopy.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && hasText && state.movingTaskIndex === -1 && !isEditing) {
+        event.preventDefault();
+        toggleTaskDone(index, !task.done);
+      }
     });
 
-    text.addEventListener("keydown", (event) => {
+    textEditor.addEventListener("blur", () => {
+      if (!isEditing) {
+        return;
+      }
+
+      state.editingTaskIndex = -1;
+      commitTaskText(index, task.text, textEditor.value);
+    });
+
+    textEditor.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        text.blur();
+        textEditor.blur();
       }
 
       if (event.key === "Escape") {
-        text.value = task.text;
-        text.blur();
+        textEditor.value = task.text;
+        state.editingTaskIndex = -1;
+        textEditor.blur();
+      }
+    });
+
+    node.addEventListener("click", (event) => {
+      if (state.movingTaskIndex !== -1 && !task.text.trim()) {
+        event.preventDefault();
+        moveTaskToIndex(index);
+        return;
+      }
+
+      if (
+        hasText
+        && !isEditing
+        && state.movingTaskIndex === -1
+        && event.target !== removeButton
+        && event.target !== checkbox
+        && event.target !== checkmark
+        && event.target !== textEditor
+      ) {
+        toggleTaskDone(index, !task.done);
       }
     });
 
@@ -177,13 +302,14 @@ function renderGrid(day) {
   });
 
   elements.grid.classList.toggle("line-cleared", state.lineClearPulse.length > 0);
+  elements.grid.classList.toggle("selection-active", state.movingTaskIndex !== -1);
 
   if (!hasActiveTasks) {
     const empty = document.createElement("div");
     empty.className = "grid-empty-state";
     empty.innerHTML = `
-      <strong>Start with your first task</strong>
-      <span>Add one below and it will land in the square.</span>
+      <strong>Complete any 3 tasks in a line</strong>
+      <span>Win the day. Then keep going if you like.</span>
     `;
     elements.grid.appendChild(empty);
   }
@@ -191,41 +317,130 @@ function renderGrid(day) {
 
 function renderComposer(day) {
   const openSlots = countOpenSlots(day);
-  elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "slot" : "slots"}`;
-  elements.taskEntry.disabled = openSlots === 0;
-  elements.taskHint.textContent = openSlots === 0
-    ? "Complete a line to reopen space."
-    : "Random open cell.";
+  const tasksDone = getTasksDoneCount(day);
+  const linesCleared = getLinesClearedCount(day);
+  const recommendation = getRecommendedTask(day);
+  const isFull = openSlots === 0;
+  const movingTask = state.movingTaskIndex !== -1 ? normalizeTasks(day.cells, GRID_CELLS)[state.movingTaskIndex] : null;
+  const progress = getProgressCopy(tasksDone, linesCleared, recommendation);
+
+  elements.progressMeta.textContent = progress.meta;
+  elements.progressSummary.textContent = progress.summary;
+  elements.mobileProgressMeta.textContent = progress.meta;
+  elements.mobileProgressSummary.textContent = progress.summary;
+  elements.progressDetail.textContent = isFull ? "" : progress.detail;
+  elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "cell" : "cells"}`;
+  elements.taskEntry.disabled = state.movingTaskIndex !== -1;
+  elements.taskForm.querySelector(".task-submit").disabled = state.movingTaskIndex !== -1;
+  elements.taskEntry.placeholder = isFull ? "Square is full" : "Type a task";
+  elements.composer.classList.toggle("is-compact-disabled", isFull);
+  elements.taskForm.hidden = isFull;
+  elements.taskFullState.hidden = !isFull;
+  elements.openSlots.hidden = isFull;
+  elements.taskHint.textContent = state.movingTaskIndex !== -1
+    ? "CHOOSE A NEW CELL"
+    : isFull
+      ? ""
+      : "TASKS LAND IN A RANDOM OPEN CELL.";
+  elements.taskHintTask.textContent = state.movingTaskIndex !== -1
+    ? movingTask?.text || ""
+    : "";
+
   renderTaskSuggestions(getTypedTaskQuery());
+  renderMoveState(day);
 }
 
-function renderStats(day) {
+function renderMoveState(day) {
+  elements.taskPlacement.innerHTML = "";
+  elements.taskPlacement.classList.toggle("visible", state.movingTaskIndex !== -1);
+
+  if (state.movingTaskIndex === -1 || countOpenSlots(day) === 0) {
+    return;
+  }
+
+  const bar = document.createElement("div");
+  bar.className = "move-task-bar";
+
+  const copy = document.createElement("p");
+  copy.className = "move-task-copy";
+  copy.textContent = "Choose an open cell or cancel.";
+
+  const cancelButton = document.createElement("button");
+  cancelButton.className = "move-task-cancel";
+  cancelButton.type = "button";
+  cancelButton.textContent = "CANCEL";
+  cancelButton.addEventListener("click", cancelMoveTask);
+
+  bar.append(copy, cancelButton);
+  elements.taskPlacement.appendChild(bar);
+}
+
+function renderStats() {
+  renderStatsOverview();
   renderStatsChart();
   renderStatsHistory();
 }
 
+function renderStatsOverview() {
+  elements.statsOverview.innerHTML = "";
+
+  const summaries = [
+    { label: "Days won", value: countDaysWon(), tone: "is-primary", aria: formatCountLabel(countDaysWon(), "day won", "days won") },
+    { label: "Lines cleared", value: countTotalLinesCleared(), tone: "is-secondary", aria: formatCountLabel(countTotalLinesCleared(), "line", "lines") },
+    { label: "Tasks done", value: countTotalTasksDone(), tone: "is-tertiary", aria: formatCountLabel(countTotalTasksDone(), "task", "tasks") }
+  ];
+
+  summaries.forEach((summary) => {
+    const card = document.createElement("article");
+    card.className = `stats-summary-card ${summary.tone}`;
+    card.setAttribute("aria-label", `${summary.label}: ${summary.aria}`);
+    const label = document.createElement("span");
+    label.textContent = summary.label;
+    const value = document.createElement("strong");
+    value.textContent = String(summary.value);
+    card.append(label, value);
+    elements.statsOverview.appendChild(card);
+  });
+}
+
 function renderStatsChart() {
   elements.statsChart.innerHTML = "";
-
   const points = [];
   const monthNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
   for (let offset = HISTORY_RETENTION_DAYS - 1; offset >= 0; offset -= 1) {
     const date = shiftISODate(todayISO(), -offset);
-    const day = state.days[date];
-    points.push({ date, count: getClosedTasksForDay(day).length });
+    const day = ensureHistoricalDay(date);
+    points.push({
+      date,
+      tasksDone: getTasksDoneCount(day),
+      linesCleared: getLinesClearedCount(day),
+      won: Boolean(day && getLinesClearedCount(day) > 0)
+    });
   }
 
-  const maxCount = Math.max(1, ...points.map((point) => point.count));
+  const selectedDate = resolveSelectedStatsDate(points);
+
+  if (points.every((point) => point.tasksDone === 0)) {
+    const empty = document.createElement("div");
+    empty.className = "stats-chart-empty";
+    empty.innerHTML = "<strong>No activity yet</strong><span>Complete your first task to start the chart.</span>";
+    elements.statsChart.appendChild(empty);
+    elements.statsChart.setAttribute("role", "img");
+    elements.statsChart.setAttribute("aria-label", "No activity yet");
+    return;
+  }
+
+  const maxCount = Math.max(1, ...points.map((point) => point.tasksDone));
   const chartWidth = 640;
-  const chartHeight = 180;
-  const padding = { top: 24, right: 12, bottom: 36, left: 12 };
+  const chartHeight = 170;
+  const padding = { top: 18, right: 10, bottom: 30, left: 10 };
   const plotWidth = chartWidth - padding.left - padding.right;
   const plotHeight = chartHeight - padding.top - padding.bottom;
   const stepX = points.length > 1 ? plotWidth / (points.length - 1) : plotWidth;
 
   const coordinates = points.map((point, index) => {
-    const ratio = maxCount === 0 ? 0 : point.count / maxCount;
+    const ratio = point.tasksDone / maxCount;
     const x = padding.left + (stepX * index);
     const y = padding.top + (plotHeight - (ratio * plotHeight));
     return { ...point, x, y };
@@ -235,6 +450,12 @@ function renderStatsChart() {
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
     .join(" ");
   const areaPath = `${linePath} L ${coordinates[coordinates.length - 1].x.toFixed(2)} ${(padding.top + plotHeight).toFixed(2)} L ${coordinates[0].x.toFixed(2)} ${(padding.top + plotHeight).toFixed(2)} Z`;
+  const labelIndexes = new Set([
+    0,
+    points.length - 1,
+    points.findIndex((point) => point.tasksDone === maxCount),
+    points.findIndex((point) => point.date === selectedDate)
+  ]);
   const weekSeparators = [];
 
   for (let index = 6; index < coordinates.length - 1; index += 7) {
@@ -255,26 +476,6 @@ function renderStatsChart() {
     lastSegment.end = index;
   });
 
-  const labelIndexes = new Set();
-  const maxIndex = points.findIndex((point) => point.count === maxCount);
-  const lastNonZeroIndex = (() => {
-    for (let index = points.length - 1; index >= 0; index -= 1) {
-      if (points[index].count > 0) {
-        return index;
-      }
-    }
-    return -1;
-  })();
-
-  labelIndexes.add(0);
-  labelIndexes.add(points.length - 1);
-  if (maxIndex >= 0) {
-    labelIndexes.add(maxIndex);
-  }
-  if (lastNonZeroIndex >= 0) {
-    labelIndexes.add(lastNonZeroIndex);
-  }
-
   const svg = `
     <svg class="stats-chart-svg" viewBox="0 0 ${chartWidth} ${chartHeight}" aria-hidden="true" focusable="false">
       <defs>
@@ -290,37 +491,632 @@ function renderStatsChart() {
       <path d="${areaPath}" class="stats-chart-area"></path>
       <path d="${linePath}" class="stats-chart-line"></path>
       ${coordinates.map((point, index) => `
-        <g class="stats-chart-point${point.date === todayISO() ? " today" : ""}">
-          ${labelIndexes.has(index) ? `<text x="${point.x.toFixed(2)}" y="${Math.max(14, point.y - 10).toFixed(2)}" class="stats-chart-label">${point.count}</text>` : ""}
+        <g class="stats-chart-point${point.date === todayISO() ? " today" : ""}${point.won ? " won" : ""}${point.date === selectedDate ? " selected" : ""}">
+          ${labelIndexes.has(index) ? `<text x="${point.x.toFixed(2)}" y="${Math.max(14, point.y - 10).toFixed(2)}" class="stats-chart-label">${point.tasksDone}</text>` : ""}
+          ${point.date === selectedDate ? `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="11" class="stats-chart-selected-ring"></circle>` : ""}
           <circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${point.date === todayISO() ? 5.5 : 4.5}" class="stats-chart-dot"></circle>
-          <circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${point.date === todayISO() ? 9 : 0}" class="stats-chart-halo"></circle>
-          <title>${formatShortDate(point.date)}: ${point.count}</title>
+          ${point.won ? `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="2.1" class="stats-chart-win-dot"></circle>` : ""}
+          <title>${formatShortDate(point.date)}: ${formatCountLabel(point.tasksDone, "task", "tasks")}</title>
         </g>
       `).join("")}
       ${monthSegments.map((segment) => {
         const startX = coordinates[segment.start].x;
         const endX = coordinates[segment.end].x;
         const centerX = (startX + endX) / 2;
-        return `
-          <text x="${centerX.toFixed(2)}" y="${(chartHeight - 8).toFixed(2)}" class="stats-chart-month">${monthNames[segment.monthIndex]}</text>
-        `;
+        return `<text x="${centerX.toFixed(2)}" y="${(chartHeight - 8).toFixed(2)}" class="stats-chart-month">${monthNames[segment.monthIndex]}</text>`;
       }).join("")}
     </svg>
   `;
 
-  elements.statsChart.innerHTML = svg;
+  const hits = coordinates.map((point) => `
+    <button
+      class="stats-chart-hit${point.date === selectedDate ? " selected" : ""}${point.won ? " won" : ""}"
+      type="button"
+      data-chart-date="${point.date}"
+      style="left:${((point.x / chartWidth) * 100).toFixed(3)}%;top:${((point.y / chartHeight) * 100).toFixed(3)}%;"
+      aria-label="${formatAccessibleDate(point.date)}: ${formatCountLabel(point.tasksDone, "task", "tasks")}, ${formatCountLabel(point.linesCleared, "line", "lines")}${point.won ? ", day won" : ""}"
+    ></button>
+  `).join("");
+
+  const selectedPoint = points.find((point) => point.date === selectedDate) || points[points.length - 1];
+  const selectedTooltip = `
+    <div class="stats-chart-tooltip" aria-live="polite">
+      <strong>${formatShortDate(selectedPoint.date)}</strong>
+      <span>${formatCountLabel(selectedPoint.tasksDone, "task", "tasks")}</span>
+    </div>
+  `;
+
+  elements.statsChart.innerHTML = `
+    <div class="stats-chart-frame">
+      ${selectedTooltip}
+      ${svg}
+      <div class="stats-chart-interactions">${hits}</div>
+    </div>
+  `;
+  elements.statsChart.setAttribute("role", "group");
   elements.statsChart.setAttribute(
     "aria-label",
     `21-day chart from ${formatShortDate(points[0].date)} to ${formatShortDate(points[points.length - 1].date)}`
   );
+
+  elements.statsChart.querySelectorAll("[data-chart-date]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.selectedStatsDate = button.dataset.chartDate || "";
+      render();
+      const selectedRow = elements.statsHistory.querySelector(`[data-history-date="${state.selectedStatsDate}"]`);
+      selectedRow?.scrollIntoView({ block: "nearest" });
+    });
+  });
 }
+
+function renderStatsHistory() {
+  elements.statsHistory.innerHTML = "";
+  const points = [];
+
+  for (let offset = 0; offset < HISTORY_RETENTION_DAYS; offset += 1) {
+    const date = shiftISODate(todayISO(), -offset);
+    const day = ensureHistoricalDay(date);
+    points.push({
+      date,
+      day,
+      tasksDone: getTasksDoneCount(day),
+      linesCleared: getLinesClearedCount(day)
+    });
+  }
+
+  const selectedDate = resolveSelectedStatsDate(points.map((point) => ({
+    date: point.date,
+    tasksDone: point.tasksDone,
+    linesCleared: point.linesCleared
+  })));
+
+  points.forEach(({ date, day, tasksDone, linesCleared }) => {
+    const hasActivity = tasksDone > 0 || linesCleared > 0;
+    const isWon = linesCleared > 0;
+    const item = document.createElement("article");
+    item.className = `history-item level-${getHistoryIntensity(day)}${date === selectedDate ? " selected" : ""}${!hasActivity ? " is-empty" : ""}`;
+    item.dataset.historyDate = date;
+
+    const title = document.createElement("strong");
+    title.textContent = formatShortDate(date);
+    const meta = document.createElement("span");
+    meta.textContent = hasActivity
+      ? `${formatCountLabel(tasksDone, "task", "tasks")} · ${formatCountLabel(linesCleared, "line", "lines")}${isWon ? " · Day won" : ""}`
+      : "No activity";
+
+    item.append(title, meta);
+    item.setAttribute("aria-label", `${formatAccessibleDate(date)}: ${meta.textContent}`);
+    item.tabIndex = hasActivity ? 0 : -1;
+
+    if (hasActivity) {
+      item.addEventListener("click", () => {
+        state.selectedStatsDate = date;
+        openHistoryDetail(date);
+      });
+      item.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          state.selectedStatsDate = date;
+          openHistoryDetail(date);
+        }
+      });
+    }
+
+    elements.statsHistory.appendChild(item);
+  });
+}
+
+function renderHistoryDetail() {
+  const isVisible = Boolean(state.selectedHistoryDate);
+  elements.historyDetail.classList.toggle("visible", isVisible);
+  elements.historyDetail.setAttribute("aria-hidden", String(!isVisible));
+
+  if (!isVisible) {
+    elements.historyDetailBoard.innerHTML = "";
+    elements.historyDetailList.innerHTML = "";
+    elements.historyDetailMeta.textContent = "";
+    return;
+  }
+
+  const date = state.selectedHistoryDate;
+  const day = ensureHistoricalDay(date);
+  const tasksDone = getTasksDoneCount(day);
+  const linesCleared = getLinesClearedCount(day);
+  const closedTasks = getClosedTasksForDay(day);
+  state.selectedStatsDate = date;
+
+  elements.historyDetailTitle.textContent = formatAccessibleDate(date);
+  elements.historyDetailMeta.textContent = day && linesCleared > 0
+    ? `${formatCountLabel(tasksDone, "task", "tasks")} done · ${formatCountLabel(linesCleared, "line", "lines")} · DAY WON`
+    : `${formatCountLabel(tasksDone, "task", "tasks")} done · ${formatCountLabel(linesCleared, "line", "lines")}`;
+
+  renderHistoryBoard(day);
+  elements.historyDetailList.innerHTML = "";
+
+  const status = document.createElement("p");
+  status.className = "history-detail-status";
+  status.textContent = linesCleared > 0
+    ? `DAY WON · ${formatCountLabel(linesCleared, "line", "lines")}`
+    : "";
+
+  if (linesCleared > 0) {
+    elements.historyDetailList.appendChild(status);
+  }
+
+  const listTitle = document.createElement("h4");
+  listTitle.className = "history-detail-section-title";
+  listTitle.textContent = "COMPLETED TASKS";
+  elements.historyDetailList.appendChild(listTitle);
+
+  if (!closedTasks.length) {
+    const empty = document.createElement("p");
+    empty.className = "history-detail-empty";
+    empty.textContent = "No completed tasks for this day yet.";
+    elements.historyDetailList.appendChild(empty);
+    return;
+  }
+
+  closedTasks.forEach((task, index) => {
+    const item = document.createElement("article");
+    item.className = "history-detail-item";
+    const number = document.createElement("span");
+    number.textContent = String(index + 1);
+    const text = document.createElement("p");
+    text.textContent = task.text;
+    item.append(number, text);
+    elements.historyDetailList.appendChild(item);
+  });
+}
+
+function renderTaskDetail() {
+  const isVisible = Boolean(state.selectedTaskDetail);
+  elements.taskDetail.hidden = !isVisible;
+  elements.taskDetail.classList.toggle("visible", isVisible);
+  elements.taskDetail.setAttribute("aria-hidden", String(!isVisible));
+  elements.taskDetailText.textContent = isVisible ? state.selectedTaskDetail : "";
+}
+
+function renderHistoryBoard(day) {
+  elements.historyDetailBoard.innerHTML = "";
+
+  const boardTitle = document.createElement("h4");
+  boardTitle.className = "history-detail-section-title";
+  boardTitle.textContent = "DAY VIEW";
+
+  const board = document.createElement("div");
+  board.className = "history-board";
+
+  normalizeTasks(day?.cells, GRID_CELLS).forEach((task, index) => {
+    const cell = document.createElement("div");
+    cell.className = "history-board-cell";
+    cell.classList.toggle("is-done", task.done && task.text.trim());
+    cell.classList.toggle("is-empty", !task.text.trim());
+    cell.textContent = task.text || " ";
+    cell.setAttribute("data-cell", formatCellLabel(index));
+    board.appendChild(cell);
+  });
+
+  elements.historyDetailBoard.append(boardTitle, board);
+}
+
+function renderDayPlanner(day) {
+  const prompt = day.carryoverPrompt;
+  const isVisible = Boolean(prompt?.tasks?.length) && state.dayPlannerDismissedForDate !== state.selectedDate;
+  elements.dayPlanner.hidden = !isVisible;
+  elements.dayPlanner.classList.toggle("visible", isVisible);
+  elements.dayPlanner.setAttribute("aria-hidden", String(!isVisible));
+  elements.dayPlannerList.innerHTML = "";
+
+  if (!isVisible) {
+    return;
+  }
+
+  prompt.tasks.forEach((task) => {
+    const item = document.createElement("article");
+    item.className = "planner-item";
+    const title = document.createElement("p");
+    title.className = "planner-task";
+    title.textContent = task.text;
+
+    const actions = document.createElement("div");
+    actions.className = "planner-actions";
+
+    const move = document.createElement("button");
+    move.type = "button";
+    move.className = "planner-primary";
+    move.textContent = "MOVE TO TODAY";
+    move.addEventListener("click", () => {
+      resolveCarryoverTask(task.id, "move");
+    });
+
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "planner-secondary";
+    save.textContent = "SAVE TO LIBRARY";
+    save.addEventListener("click", () => {
+      resolveCarryoverTask(task.id, "save");
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "planner-tertiary";
+    remove.textContent = "REMOVE";
+    remove.addEventListener("click", () => {
+      resolveCarryoverTask(task.id, "remove");
+    });
+
+    actions.append(move, save, remove);
+    item.append(title, actions);
+    elements.dayPlannerList.appendChild(item);
+  });
+}
+
+function renderToast() {
+  const isVisible = Boolean(state.toast);
+  elements.toast.hidden = !isVisible;
+  elements.toast.classList.toggle("visible", isVisible);
+
+  if (!isVisible) {
+    elements.toast.innerHTML = "";
+    return;
+  }
+
+  elements.toast.innerHTML = "";
+  const title = document.createElement("strong");
+  title.textContent = state.toast.title;
+  elements.toast.appendChild(title);
+
+  if (state.toast.detail) {
+    const detail = document.createElement("span");
+    detail.textContent = state.toast.detail;
+    elements.toast.appendChild(detail);
+  }
+
+  if (state.toast.actionLabel && typeof state.toast.onAction === "function") {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "toast-action";
+    action.textContent = state.toast.actionLabel;
+    action.addEventListener("click", () => {
+      state.toast.onAction();
+    });
+    elements.toast.appendChild(action);
+  }
+}
+
+function handleTaskSubmit(event) {
+  event.preventDefault();
+  const text = elements.taskEntry.value.trim();
+
+  if (!text) {
+    return;
+  }
+
+  addTaskToRandomCell(text, { source: "input", clearEntry: true });
+}
+
+function handleTemplateSubmit(event) {
+  event.preventDefault();
+  const text = elements.templateEntry.value.trim();
+
+  if (!text) {
+    return;
+  }
+
+  const normalized = text.toLowerCase();
+  const exists = state.templates.some((template) => template.text.toLowerCase() === normalized);
+
+  if (!exists) {
+    state.templates = [{ id: crypto.randomUUID(), text }, ...state.templates];
+    saveTemplates();
+  }
+
+  elements.templateEntry.value = "";
+  renderTemplates();
+}
+
+function handleTaskEntryInput() {
+  const typedQuery = getTypedTaskQuery().trim();
+  const topMatch = getTopTemplateMatch(typedQuery);
+
+  if (
+    shouldInlineAutocompleteTaskEntry() &&
+    typedQuery &&
+    topMatch &&
+    topMatch.text.length > typedQuery.length
+  ) {
+    elements.taskEntry.value = topMatch.text;
+    elements.taskEntry.setSelectionRange(typedQuery.length, topMatch.text.length);
+  }
+
+  renderTaskSuggestions(typedQuery);
+}
+
+function handleTaskEntryKeydown(event) {
+  const typedQuery = getTypedTaskQuery().trim();
+  const topMatch = getTopTemplateMatch(typedQuery);
+
+  if (!typedQuery || !topMatch) {
+    return;
+  }
+
+  if (event.key === "Tab" && topMatch.text.length > typedQuery.length) {
+    event.preventDefault();
+    acceptTaskSuggestion(topMatch.text);
+  }
+}
+
+function handleGlobalKeydown(event) {
+  if (event.key !== "Escape") {
+    return;
+  }
+
+  if (state.onboardingForcedOpen) {
+    closeOnboarding();
+    return;
+  }
+
+  if (state.selectedHistoryDate) {
+    closeHistoryDetail();
+    return;
+  }
+
+  if (state.selectedTaskDetail) {
+    closeTaskDetail();
+    return;
+  }
+
+  if (!elements.dayPlanner.hidden) {
+    closeDayPlanner();
+    return;
+  }
+
+  if (state.movingTaskIndex !== -1) {
+    cancelMoveTask();
+  }
+}
+
+function addTaskToRandomCell(text, { source = "input", clearEntry = false } = {}) {
+  const day = ensureDay(state.selectedDate);
+  const openIndexes = getOpenCellIndexes(day.cells);
+
+  if (!openIndexes.length) {
+    if (source === "template") {
+      showToast("SQUARE IS FULL");
+    }
+    render();
+    return;
+  }
+
+  const index = openIndexes.length === 1
+    ? openIndexes[0]
+    : openIndexes[Math.floor(Math.random() * openIndexes.length)];
+
+  if (clearEntry) {
+    elements.taskEntry.value = "";
+    renderTaskSuggestions("");
+  }
+
+  updateDay(state.selectedDate, (draft) => {
+    const nextCells = normalizeTasks(draft.cells, GRID_CELLS);
+    nextCells[index] = { id: crypto.randomUUID(), text, done: false };
+    draft.cells = nextCells;
+    draft.createdTotal += 1;
+    refreshDayMetrics(draft);
+  });
+
+  triggerNewTaskFeedback(index);
+
+  if (source === "template") {
+    showToast("ADDED TO SQUARE");
+  }
+
+  if (source === "input") {
+    queueTaskEntryFocus();
+  }
+
+  render();
+}
+
+function startMoveTask(index) {
+  const day = ensureDay(state.selectedDate);
+  const cells = normalizeTasks(day.cells, GRID_CELLS);
+
+  if (!cells[index]?.text?.trim() || countOpenSlots(day) === 0) {
+    return;
+  }
+
+  state.movingTaskIndex = index;
+  render();
+}
+
+function cancelMoveTask() {
+  state.movingTaskIndex = -1;
+  queueTaskEntryFocus();
+  render();
+}
+
+function moveTaskToIndex(nextIndex) {
+  if (state.movingTaskIndex === -1 || state.movingTaskIndex === nextIndex) {
+    return;
+  }
+
+  const day = ensureDay(state.selectedDate);
+  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const previousIndex = state.movingTaskIndex;
+  const previous = cells[previousIndex];
+
+  if (!previous?.text?.trim() || cells[nextIndex]?.text?.trim()) {
+    return;
+  }
+
+  updateDay(state.selectedDate, (draft) => {
+    const nextCells = normalizeTasks(draft.cells, GRID_CELLS);
+    nextCells[nextIndex] = { ...previous };
+    nextCells[previousIndex] = emptyTask();
+    draft.cells = nextCells;
+    refreshDayMetrics(draft);
+  });
+
+  state.movingTaskIndex = -1;
+  render();
+}
+
+function useTemplate(template) {
+  state.currentView = "tasks";
+  addTaskToRandomCell(template.text, { source: "template" });
+}
+
+function toggleTaskDone(index, done) {
+  let gainedLines = [];
+  let wonNow = false;
+
+  updateDay(state.selectedDate, (day) => {
+    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const previous = cells[index];
+
+    if (!previous.text.trim()) {
+      return;
+    }
+
+    const previousLineKeys = new Set(day.clearedLineKeys || []);
+    cells[index] = { ...previous, done };
+    day.cells = cells;
+    refreshDayMetrics(day);
+
+    const nextLineKeys = new Set(day.clearedLineKeys || []);
+    gainedLines = [...nextLineKeys].filter((key) => !previousLineKeys.has(key));
+    wonNow = !day.everWon && nextLineKeys.size > 0;
+    day.everWon = Boolean(day.everWon || nextLineKeys.size > 0);
+  });
+
+  if (gainedLines.length) {
+    triggerLineClearFeedback(flattenLineIndexes(gainedLines), gainedLines.length, wonNow);
+  }
+
+  render();
+}
+
+function commitTaskText(index, previousText, nextText) {
+  const normalizedPrevious = previousText.trim();
+  const normalizedNext = nextText.trim();
+
+  if (normalizedPrevious === normalizedNext) {
+    return;
+  }
+
+  updateDay(state.selectedDate, (day) => {
+    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const previous = cells[index];
+
+    if (!previous.text.trim()) {
+      return;
+    }
+
+    if (!normalizedNext) {
+      cells[index] = emptyTask();
+      day.cells = cells;
+      refreshDayMetrics(day);
+      return;
+    }
+
+    cells[index] = { ...previous, text: normalizedNext };
+    day.cells = cells;
+    refreshDayMetrics(day);
+  });
+
+  render();
+}
+
+function deleteTask(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= GRID_CELLS) {
+    return;
+  }
+
+  const day = ensureDay(state.selectedDate);
+  const previous = normalizeTasks(day.cells, GRID_CELLS)[index];
+
+  if (!previous.text.trim()) {
+    return;
+  }
+
+  updateDay(state.selectedDate, (day) => {
+    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    cells[index] = emptyTask();
+    day.cells = cells;
+    refreshDayMetrics(day);
+  });
+
+  state.pendingUndoTask = {
+    date: state.selectedDate,
+    index,
+    task: { ...previous }
+  };
+
+  queueTaskEntryFocus();
+  showToast("TASK REMOVED", "", {
+    actionLabel: "UNDO",
+    duration: 5000,
+    onAction: undoDeletedTask
+  });
+  render();
+}
+
+function undoDeletedTask() {
+  const pending = state.pendingUndoTask;
+
+  if (!pending) {
+    return;
+  }
+
+  let restored = false;
+
+  updateDay(pending.date, (day) => {
+    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const targetIsFree = !cells[pending.index]?.text?.trim();
+
+    if (targetIsFree) {
+      cells[pending.index] = { ...pending.task };
+      restored = true;
+    } else {
+      const openIndexes = getOpenCellIndexes(cells);
+
+      if (openIndexes.length) {
+        const randomIndex = openIndexes[Math.floor(Math.random() * openIndexes.length)];
+        cells[randomIndex] = { ...pending.task };
+        restored = true;
+      }
+    }
+
+    if (restored) {
+      day.cells = cells;
+      refreshDayMetrics(day);
+    }
+  });
+
+  state.pendingUndoTask = null;
+
+  if (!restored) {
+    showToast("SQUARE IS FULL.", "TASK COULD NOT BE RESTORED.");
+    render();
+    return;
+  }
+
+  state.toast = null;
+  if (state.toastTimer) {
+    window.clearTimeout(state.toastTimer);
+    state.toastTimer = 0;
+  }
+  render();
+}
+
 function renderTemplates() {
   elements.templateList.innerHTML = "";
 
   if (!state.templates.length) {
     const empty = document.createElement("p");
     empty.className = "template-empty";
-    empty.textContent = "Save typical tasks here to get quick matches in the square input.";
+    empty.innerHTML = "<strong>No saved tasks yet</strong><span>Save tasks you use regularly.</span>";
     elements.templateList.appendChild(empty);
     return;
   }
@@ -328,28 +1124,174 @@ function renderTemplates() {
   state.templates.forEach((template) => {
     const item = document.createElement("article");
     item.className = "template-item";
-    item.innerHTML = `
-      <p>${template.text}</p>
-      <div class="template-actions">
-        <button class="template-use" type="button" aria-label="Use typical task">Use</button>
-        <button class="template-remove" type="button" aria-label="Delete typical task">−</button>
-      </div>
-    `;
+    item.classList.toggle("confirming", state.templateConfirmRemoveId === template.id);
+    const editing = state.editingTemplateId === template.id;
 
-    item.querySelector(".template-use").addEventListener("click", () => {
-      useTemplate(template.text);
-    });
+    const field = editing
+      ? buildTemplateEditor(template)
+      : buildTemplateLabel(template);
+    const actions = buildTemplateActions(template, editing);
 
-    item.querySelector(".template-remove").addEventListener("click", () => {
-      removeTemplate(template.id);
-    });
+    item.append(field, actions);
+
+    if (state.templateConfirmRemoveId === template.id) {
+      item.append(buildTemplateConfirm(template));
+    }
 
     elements.templateList.appendChild(item);
   });
 }
 
+function buildTemplateLabel(template) {
+  const label = document.createElement("p");
+  label.textContent = template.text;
+  return label;
+}
+
+function buildTemplateEditor(template) {
+  const input = document.createElement("input");
+  input.className = "template-edit-entry";
+  input.type = "text";
+  input.maxLength = 120;
+  input.value = template.text;
+
+  input.addEventListener("blur", () => {
+    saveTemplateEdit(template.id, input.value);
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      input.blur();
+    }
+
+    if (event.key === "Escape") {
+      state.editingTemplateId = "";
+      renderTemplates();
+    }
+  });
+
+  window.requestAnimationFrame(() => {
+    input.focus();
+    input.select();
+  });
+
+  return input;
+}
+
+function buildTemplateActions(template, editing) {
+  const actions = document.createElement("div");
+  actions.className = "template-actions";
+
+  const addButton = document.createElement("button");
+  addButton.className = "template-use";
+  addButton.type = "button";
+  addButton.textContent = "ADD TO SQUARE";
+  addButton.addEventListener("click", () => {
+    useTemplate(template);
+  });
+
+  const editButton = document.createElement("button");
+  editButton.className = "template-edit";
+  editButton.type = "button";
+  editButton.setAttribute("aria-label", "Edit typical task");
+  editButton.textContent = editing ? "Done" : "Edit";
+  editButton.addEventListener("click", () => {
+    if (editing) {
+      state.editingTemplateId = "";
+      renderTemplates();
+      return;
+    }
+
+    state.editingTemplateId = template.id;
+    state.templateConfirmRemoveId = "";
+    renderTemplates();
+  });
+
+  const removeButton = document.createElement("button");
+  removeButton.className = "template-remove";
+  removeButton.type = "button";
+  removeButton.setAttribute("aria-label", "Delete typical task");
+  removeButton.textContent = "Remove";
+  removeButton.addEventListener("click", () => {
+    state.templateConfirmRemoveId = state.templateConfirmRemoveId === template.id ? "" : template.id;
+    renderTemplates();
+  });
+
+  actions.append(addButton, editButton, removeButton);
+  return actions;
+}
+
+function buildTemplateConfirm(template) {
+  const confirm = document.createElement("div");
+  confirm.className = "template-confirm";
+
+  const text = document.createElement("p");
+  text.textContent = "REMOVE THIS TASK?";
+
+  const actions = document.createElement("div");
+  actions.className = "template-confirm-actions";
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "template-confirm-cancel";
+  cancel.textContent = "CANCEL";
+  cancel.addEventListener("click", () => {
+    state.templateConfirmRemoveId = "";
+    renderTemplates();
+  });
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "template-confirm-remove";
+  remove.textContent = "REMOVE";
+  remove.addEventListener("click", () => {
+    removeTemplate(template.id);
+  });
+
+  actions.append(cancel, remove);
+  confirm.append(text, actions);
+  return confirm;
+}
+
+function saveTemplateEdit(id, nextText) {
+  const trimmed = nextText.trim();
+
+  if (!trimmed) {
+    state.editingTemplateId = "";
+    renderTemplates();
+    return;
+  }
+
+  state.templates = normalizeTemplates(
+    state.templates.map((template) =>
+      template.id === id
+        ? { ...template, text: trimmed }
+        : template
+    )
+  );
+  state.editingTemplateId = "";
+  saveTemplates();
+  renderTemplates();
+  renderTaskSuggestions(elements.taskEntry.value);
+}
+
+function removeTemplate(id) {
+  state.templates = state.templates.filter((template) => template.id !== id);
+  state.templateConfirmRemoveId = "";
+  state.editingTemplateId = "";
+  saveTemplates();
+  renderTemplates();
+  renderTaskSuggestions(elements.taskEntry.value);
+}
+
 function renderTaskSuggestions(query) {
   elements.taskSuggestions.innerHTML = "";
+
+  if (state.movingTaskIndex !== -1) {
+    elements.taskSuggestions.classList.remove("visible");
+    return;
+  }
 
   const normalizedQuery = query.trim().toLowerCase();
   const currentValue = elements.taskEntry.value.trim().toLowerCase();
@@ -367,9 +1309,7 @@ function renderTaskSuggestions(query) {
     button.type = "button";
     button.textContent = template.text;
     button.addEventListener("click", () => {
-      elements.taskEntry.value = template.text;
-      elements.taskEntry.focus();
-      renderTaskSuggestions(template.text);
+      acceptTaskSuggestion(template.text);
     });
     elements.taskSuggestions.appendChild(button);
   });
@@ -387,60 +1327,241 @@ function getTemplateMatches(query) {
     .slice(0, 5);
 }
 
-function handleTaskEntryInput() {
-  const typedQuery = getTypedTaskQuery().trim();
-  const topMatch = getTemplateMatches(typedQuery.toLowerCase())[0];
-
-  if (typedQuery && topMatch && topMatch.text.length > typedQuery.length) {
-    elements.taskEntry.value = topMatch.text;
-    elements.taskEntry.setSelectionRange(typedQuery.length, topMatch.text.length);
-  }
-
-  renderTaskSuggestions(typedQuery);
-}
-
 function getTypedTaskQuery() {
   const value = elements.taskEntry.value || "";
   const selectionStart = elements.taskEntry.selectionStart ?? value.length;
   return value.slice(0, selectionStart);
 }
 
+function getTopTemplateMatch(query) {
+  return getTemplateMatches(query.toLowerCase())[0] || null;
+}
+
+function shouldInlineAutocompleteTaskEntry() {
+  return !state.isTaskEntryComposing && !prefersTouchPrimaryInput();
+}
+
+function prefersTouchPrimaryInput() {
+  return typeof window.matchMedia === "function"
+    && window.matchMedia("(pointer: coarse)").matches;
+}
+
+function acceptTaskSuggestion(text) {
+  elements.taskEntry.value = text;
+  elements.taskEntry.setSelectionRange(text.length, text.length);
+  elements.taskEntry.focus();
+  renderTaskSuggestions(text);
+}
+
+function openOnboarding() {
+  state.onboardingContext = "manual";
+  state.onboardingForcedOpen = true;
+  renderOnboarding();
+  window.requestAnimationFrame(() => {
+    elements.onboardingDismiss.focus();
+  });
+}
+
+function closeOnboarding() {
+  state.onboardingForcedOpen = false;
+  markOnboardingSeen();
+  renderOnboarding();
+  window.requestAnimationFrame(() => {
+    elements.helpButton.focus();
+  });
+}
+
+function openHistoryDetail(date) {
+  state.selectedHistoryDate = date;
+  renderHistoryDetail();
+  window.requestAnimationFrame(() => {
+    elements.historyDetailClose.focus();
+  });
+}
+
+function closeHistoryDetail() {
+  state.selectedHistoryDate = "";
+  renderHistoryDetail();
+}
+
+function openTaskDetail(text) {
+  state.selectedTaskDetail = text;
+  renderTaskDetail();
+}
+
+function closeTaskDetail() {
+  state.selectedTaskDetail = null;
+  renderTaskDetail();
+}
+
+function closeDayPlanner() {
+  state.dayPlannerDismissedForDate = state.selectedDate;
+  renderDayPlanner(ensureDay(state.selectedDate));
+}
+
+function resolveCarryoverTask(taskId, action) {
+  updateDay(state.selectedDate, (day) => {
+    const prompt = day.carryoverPrompt;
+
+    if (!prompt?.tasks?.length) {
+      return;
+    }
+
+    const task = prompt.tasks.find((entry) => entry.id === taskId);
+
+    if (!task) {
+      return;
+    }
+
+    if (action === "move") {
+      const openIndex = getOpenCellIndexes(day.cells)[0];
+
+      if (openIndex !== undefined) {
+        const cells = normalizeTasks(day.cells, GRID_CELLS);
+        cells[openIndex] = { id: crypto.randomUUID(), text: task.text, done: false };
+        day.cells = cells;
+        day.createdTotal += 1;
+      }
+    }
+
+    if (action === "save") {
+      const exists = state.templates.some((template) => template.text.toLowerCase() === task.text.toLowerCase());
+
+      if (!exists) {
+        state.templates = [{ id: crypto.randomUUID(), text: task.text }, ...state.templates];
+        saveTemplates();
+      }
+    }
+
+    day.carryoverPrompt.tasks = prompt.tasks.filter((entry) => entry.id !== taskId);
+
+    if (!day.carryoverPrompt.tasks.length) {
+      day.carryoverPrompt = null;
+      day.carryoverHandled = true;
+      state.dayPlannerDismissedForDate = "";
+    }
+
+    refreshDayMetrics(day);
+  });
+
+  render();
+}
+
 function updateDay(date, updater) {
   const snapshot = ensureDay(date);
   updater(snapshot);
-  state.days[date] = {
-    size: snapshot.size,
-    cells: normalizeTasks(snapshot.cells, snapshot.size * snapshot.size),
-    createdTotal: snapshot.createdTotal,
-    completedTotal: snapshot.completedTotal,
-    scoreTotal: snapshot.scoreTotal || 0,
-    completedArchive: normalizeCompletedArchive(snapshot.completedArchive)
-  };
+  state.days[date] = normalizeDayData(snapshot);
   pruneDays();
   saveDays();
 }
 
 function ensureDay(date) {
   if (!state.days[date]) {
-    state.days[date] = {
-      size: 3,
-      cells: buildTasks(9),
-      createdTotal: 0,
-      completedTotal: 0,
-      scoreTotal: 0,
-      completedArchive: []
-    };
+    state.days[date] = createDefaultDay(date);
     saveDays();
   }
 
-  const day = state.days[date];
-  day.size = 3;
-  day.cells = normalizeTasks(day.cells || day.tasks, day.size * day.size);
-  day.createdTotal = Number(day.createdTotal) || day.cells.filter((task) => task.text.trim()).length;
-  day.completedTotal = Number(day.completedTotal) || day.cells.filter((task) => task.done && task.text.trim()).length;
-  day.scoreTotal = Number(day.scoreTotal) || 0;
-  day.completedArchive = normalizeCompletedArchive(day.completedArchive);
+  const day = normalizeDayData(state.days[date]);
+  state.days[date] = day;
   return day;
+}
+
+function ensureHistoricalDay(date) {
+  return state.days[date] ? normalizeDayData(state.days[date]) : null;
+}
+
+function createDefaultDay(date) {
+  const carryoverPrompt = buildCarryoverPrompt(date);
+
+  return normalizeDayData({
+    size: GRID_SIZE,
+    cells: buildTasks(GRID_CELLS),
+    createdTotal: 0,
+    completedTotal: 0,
+    linesClearedTotal: 0,
+    scoreTotal: 0,
+    won: false,
+    everWon: false,
+    clearedLineKeys: [],
+    completedArchive: [],
+    carryoverPrompt,
+    carryoverHandled: !carryoverPrompt
+  });
+}
+
+function buildCarryoverPrompt(date) {
+  const previousDate = shiftISODate(date, -1);
+  const previousDay = state.days[previousDate];
+
+  if (!previousDay) {
+    return null;
+  }
+
+  const remaining = normalizeTasks(previousDay.cells || previousDay.tasks, GRID_CELLS)
+    .filter((task) => task.text.trim() && !task.done)
+    .map((task) => ({ id: task.id || crypto.randomUUID(), text: task.text.trim() }));
+
+  if (!remaining.length) {
+    return null;
+  }
+
+  return {
+    sourceDate: previousDate,
+    tasks: remaining
+  };
+}
+
+function normalizeDayData(day) {
+  const normalizedCells = normalizeTasks(day?.cells || day?.tasks, GRID_CELLS);
+  const normalized = {
+    size: GRID_SIZE,
+    cells: normalizedCells,
+    createdTotal: Number.isFinite(Number(day?.createdTotal))
+      ? Number(day.createdTotal)
+      : normalizedCells.filter((task) => task.text.trim()).length,
+    completedTotal: Number.isFinite(Number(day?.completedTotal))
+      ? Number(day.completedTotal)
+      : normalizedCells.filter((task) => task.text.trim() && task.done).length,
+    linesClearedTotal: Number.isFinite(Number(day?.linesClearedTotal))
+      ? Number(day.linesClearedTotal)
+      : Number(day?.scoreTotal) || Number(day?.linesClearedTotal) || 0,
+    won: Boolean(day?.won || (Number(day?.linesClearedTotal) || Number(day?.scoreTotal) || 0) > 0),
+    everWon: Boolean(day?.everWon || day?.won || (Number(day?.linesClearedTotal) || Number(day?.scoreTotal) || 0) > 0),
+    clearedLineKeys: Array.isArray(day?.clearedLineKeys) ? [...new Set(day.clearedLineKeys)] : [],
+    completedArchive: normalizeCompletedArchive(day?.completedArchive),
+    carryoverPrompt: normalizeCarryoverPrompt(day?.carryoverPrompt),
+    carryoverHandled: Boolean(day?.carryoverHandled)
+  };
+
+  refreshDayMetrics(normalized);
+  return normalized;
+}
+
+function normalizeCarryoverPrompt(prompt) {
+  if (!prompt || !Array.isArray(prompt.tasks) || !prompt.tasks.length) {
+    return null;
+  }
+
+  return {
+    sourceDate: prompt.sourceDate || "",
+    tasks: prompt.tasks
+      .filter((task) => typeof task?.text === "string" && task.text.trim())
+      .map((task) => ({
+        id: task.id || crypto.randomUUID(),
+        text: task.text.trim()
+      }))
+  };
+}
+
+function refreshDayMetrics(day) {
+  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const clearedLineKeys = getCompletedLineKeys(cells);
+  day.cells = cells;
+  day.completedTotal = cells.filter((task) => task.text.trim() && task.done).length;
+  day.linesClearedTotal = clearedLineKeys.length;
+  day.scoreTotal = day.linesClearedTotal;
+  day.won = day.linesClearedTotal > 0;
+  day.clearedLineKeys = clearedLineKeys;
 }
 
 function normalizeTasks(tasks, requiredLength) {
@@ -452,10 +1573,6 @@ function normalizeTasks(tasks, requiredLength) {
   }));
 }
 
-function buildTasks(count) {
-  return Array.from({ length: count }, () => ({ text: "", done: false }));
-}
-
 function normalizeCompletedArchive(tasks) {
   const safeTasks = Array.isArray(tasks) ? tasks : [];
 
@@ -465,6 +1582,255 @@ function normalizeCompletedArchive(tasks) {
       id: task.id || crypto.randomUUID(),
       text: task.text.trim()
     }));
+}
+
+function buildTasks(count) {
+  return Array.from({ length: count }, () => emptyTask());
+}
+
+function emptyTask() {
+  return { id: "", text: "", done: false };
+}
+
+function formatCountLabel(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function countOpenSlots(day) {
+  return getOpenCellIndexes(day.cells).length;
+}
+
+function getOpenCellIndexes(cells) {
+  return normalizeTasks(cells, GRID_CELLS)
+    .map((task, index) => (!task.text.trim() ? index : -1))
+    .filter((index) => index >= 0);
+}
+
+function getTasksDoneCount(day) {
+  if (!day) {
+    return 0;
+  }
+
+  return normalizeTasks(day.cells, GRID_CELLS).filter((task) => task.text.trim() && task.done).length;
+}
+
+function getLinesClearedCount(day) {
+  if (!day) {
+    return 0;
+  }
+
+  return Number(day.linesClearedTotal) || 0;
+}
+
+function getClosedTasksForDay(day) {
+  if (!day) {
+    return [];
+  }
+
+  return normalizeTasks(day.cells, GRID_CELLS)
+    .filter((task) => task.text.trim() && task.done)
+    .map((task) => ({
+      id: task.id || crypto.randomUUID(),
+      text: task.text.trim()
+    }));
+}
+
+function resolveSelectedStatsDate(points) {
+  const dates = new Set(points.map((point) => point.date));
+
+  if (state.selectedStatsDate && dates.has(state.selectedStatsDate)) {
+    return state.selectedStatsDate;
+  }
+
+  const newestActive = [...points].reverse().find((point) => point.tasksDone > 0 || point.linesCleared > 0);
+  state.selectedStatsDate = newestActive?.date || todayISO();
+  return state.selectedStatsDate;
+}
+
+function getCompletedLineKeys(cells) {
+  return LINE_DEFINITIONS
+    .filter((line) => line.indexes.every((index) => cells[index].text.trim() && cells[index].done))
+    .map((line) => line.key);
+}
+
+function flattenLineIndexes(lineKeys) {
+  return [...new Set(
+    LINE_DEFINITIONS
+      .filter((line) => lineKeys.includes(line.key))
+      .flatMap((line) => line.indexes)
+  )];
+}
+
+function getRecommendedTask(day) {
+  if (!day) {
+    return null;
+  }
+
+  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const candidates = new Map();
+
+  LINE_DEFINITIONS.forEach((line) => {
+    const tasks = line.indexes.map((index) => ({ index, task: cells[index] }));
+    const completed = tasks.filter((entry) => entry.task.text.trim() && entry.task.done);
+    const active = tasks.filter((entry) => entry.task.text.trim() && !entry.task.done);
+    const empty = tasks.filter((entry) => !entry.task.text.trim());
+
+    if (completed.length === 2 && active.length === 1 && empty.length === 0) {
+      const candidate = active[0];
+      const current = candidates.get(candidate.index) || { weight: 0, text: candidate.task.text };
+      candidates.set(candidate.index, { weight: current.weight + 1, text: candidate.task.text });
+    }
+  });
+
+  if (!candidates.size) {
+    return null;
+  }
+
+  const [index, info] = [...candidates.entries()].sort((a, b) => b[1].weight - a[1].weight)[0];
+  return { index, text: info.text, weight: info.weight };
+}
+
+function getProgressCopy(tasksDone, linesCleared, recommendation) {
+  if (linesCleared > 1) {
+    return {
+      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
+      summary: `${formatCountLabel(linesCleared, "line", "lines")} cleared`,
+      detail: "Your first cleared line wins the day. Extra lines are bonus."
+    };
+  }
+
+  if (linesCleared === 1) {
+    return {
+      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
+      summary: "Day won",
+      detail: "Keep going if you want to clear more lines."
+    };
+  }
+
+  if (recommendation) {
+    return {
+      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
+      summary: "One task can complete a line",
+      detail: recommendation.text
+    };
+  }
+
+  return {
+    meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
+    summary: "1 line to win today",
+    detail: "Complete any row, column, or diagonal."
+  };
+}
+
+function triggerLineClearFeedback(indexes, gainedCount, wonNow) {
+  state.lineClearPulse = indexes;
+
+  if (state.lineClearTimer) {
+    window.clearTimeout(state.lineClearTimer);
+  }
+
+  state.lineClearTimer = window.setTimeout(() => {
+    state.lineClearPulse = [];
+    state.lineClearTimer = 0;
+    render();
+  }, prefersReducedMotion() ? 160 : 420);
+
+  const title = wonNow
+    ? "DAY WON"
+    : gainedCount >= 3
+      ? "TRIPLE LINE"
+      : gainedCount === 2
+        ? "DOUBLE LINE"
+        : "LINE CLEARED";
+  const detail = wonNow
+    ? gainedCount >= 3
+      ? "TRIPLE LINE"
+      : gainedCount === 2
+        ? "DOUBLE LINE"
+        : "LINE CLEARED"
+    : "";
+
+  showToast(title, detail);
+}
+
+function triggerNewTaskFeedback(index) {
+  state.newTaskPulse = [index];
+
+  if (state.newTaskTimer) {
+    window.clearTimeout(state.newTaskTimer);
+  }
+
+  state.newTaskTimer = window.setTimeout(() => {
+    state.newTaskPulse = [];
+    state.newTaskTimer = 0;
+    render();
+  }, prefersReducedMotion() ? 120 : 260);
+}
+
+function showToast(title, detail = "", options = {}) {
+  const { actionLabel = "", onAction = null, duration = prefersReducedMotion() ? 900 : 1800 } = options;
+
+  if (state.pendingUndoTask && title !== "TASK REMOVED") {
+    return;
+  }
+
+  state.toast = { title, detail, actionLabel, onAction };
+
+  if (state.toastTimer) {
+    window.clearTimeout(state.toastTimer);
+  }
+
+  state.toastTimer = window.setTimeout(() => {
+    state.toast = null;
+    state.pendingUndoTask = null;
+    state.toastTimer = 0;
+    renderToast();
+  }, duration);
+
+  renderToast();
+}
+
+function getHistoryIntensity(day) {
+  const lines = getLinesClearedCount(day);
+  const tasksDone = getTasksDoneCount(day);
+
+  if (lines >= 3 || tasksDone >= 6) {
+    return 4;
+  }
+
+  if (lines >= 2 || tasksDone >= 4) {
+    return 3;
+  }
+
+  if (lines >= 1 || tasksDone >= 2) {
+    return 2;
+  }
+
+  if (tasksDone > 0) {
+    return 1;
+  }
+
+  return 0;
+}
+
+function countDaysWon() {
+  return Object.values(state.days).filter((day) => getLinesClearedCount(day) > 0).length;
+}
+
+function countTotalLinesCleared() {
+  return Object.values(state.days).reduce((sum, day) => sum + getLinesClearedCount(day), 0);
+}
+
+function countTotalTasksDone() {
+  return Object.values(state.days).reduce((sum, day) => sum + getTasksDoneCount(day), 0);
+}
+
+function queueTaskEntryFocus() {
+  state.shouldFocusTaskEntry = true;
 }
 
 function loadDays() {
@@ -483,6 +1849,22 @@ function loadTemplates() {
   }
 }
 
+function hasSeenOnboarding() {
+  try {
+    return localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function markOnboardingSeen() {
+  try {
+    localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
+  } catch {
+    // Ignore storage failures and keep the UI usable.
+  }
+}
+
 function saveDays() {
   pruneDays();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.days));
@@ -490,536 +1872,6 @@ function saveDays() {
 
 function saveTemplates() {
   localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(state.templates));
-}
-
-function closeOnboarding() {
-  state.onboardingForcedOpen = false;
-  renderOnboarding();
-}
-
-function openOnboarding() {
-  state.onboardingForcedOpen = true;
-  renderOnboarding();
-}
-
-function handleTaskSubmit(event) {
-  event.preventDefault();
-  const text = elements.taskEntry.value.trim();
-
-  if (!text) {
-    return;
-  }
-
-  const added = addTaskToBoard(text);
-
-  if (!added) {
-    return;
-  }
-
-  elements.taskEntry.value = "";
-  renderTaskSuggestions("");
-  render();
-}
-
-function addTaskToBoard(text) {
-  const day = ensureDay(state.selectedDate);
-  const openIndexes = getOpenCellIndexes(day.cells);
-
-  if (!openIndexes.length) {
-    renderComposer(day);
-    return false;
-  }
-
-  const randomIndex = openIndexes[Math.floor(Math.random() * openIndexes.length)];
-
-  updateDay(state.selectedDate, (draft) => {
-    const cells = normalizeTasks(draft.cells, draft.size * draft.size);
-    cells[randomIndex] = { id: crypto.randomUUID(), text, done: false };
-    draft.cells = cells;
-    draft.createdTotal += 1;
-  });
-
-  triggerNewTaskFeedback(randomIndex);
-  queueTaskEntryFocus();
-  return true;
-}
-
-function handleTemplateSubmit(event) {
-  event.preventDefault();
-  const text = elements.templateEntry.value.trim();
-
-  if (!text) {
-    return;
-  }
-
-  const normalized = text.toLowerCase();
-  const exists = state.templates.some((template) => template.text.toLowerCase() === normalized);
-
-  if (!exists) {
-    state.templates = [
-      { id: crypto.randomUUID(), text },
-      ...state.templates
-    ];
-    saveTemplates();
-  }
-
-  elements.templateEntry.value = "";
-  renderTemplates();
-}
-
-function removeTemplate(id) {
-  state.templates = state.templates.filter((template) => template.id !== id);
-  saveTemplates();
-  renderTemplates();
-  renderTaskSuggestions(elements.taskEntry.value);
-}
-
-function useTemplate(text) {
-  state.currentView = "tasks";
-  elements.taskEntry.value = "";
-  const added = addTaskToBoard(text);
-  renderTaskSuggestions("");
-
-  if (added) {
-    render();
-  }
-}
-
-function toggleTaskDone(index, done) {
-  updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, day.size * day.size);
-    const previous = cells[index];
-
-    if (!previous.text.trim()) {
-      return;
-    }
-
-    if (previous.done !== done) {
-      day.completedTotal += done ? 1 : -1;
-    }
-
-    cells[index] = { ...previous, done };
-    day.cells = cells;
-    clearCompletedLines(day);
-  });
-
-  render();
-}
-
-function commitTaskText(index, previousText, nextText) {
-  const normalizedPrevious = previousText.trim();
-  const normalizedNext = nextText.trim();
-
-  if (normalizedPrevious === normalizedNext) {
-    return;
-  }
-
-  updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, day.size * day.size);
-    const previous = cells[index];
-
-    if (!previous.text.trim()) {
-      return;
-    }
-
-    if (!normalizedNext) {
-      if (previous.done) {
-        day.completedTotal = Math.max(0, day.completedTotal - 1);
-      }
-
-      cells[index] = emptyTask();
-      day.cells = cells;
-      return;
-    }
-
-    cells[index] = {
-      ...previous,
-      text: normalizedNext
-    };
-    day.cells = cells;
-  });
-
-  render();
-}
-
-function deleteTask(index) {
-  updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, day.size * day.size);
-    const previous = cells[index];
-
-    if (!previous.text.trim()) {
-      return;
-    }
-
-    if (previous.done) {
-      day.completedTotal = Math.max(0, day.completedTotal - 1);
-    }
-
-    cells[index] = emptyTask();
-    day.cells = cells;
-  });
-
-  queueTaskEntryFocus();
-  render();
-}
-
-function clearCompletedLines(day) {
-  const cells = normalizeTasks(day.cells, day.size * day.size);
-  const lineIndexes = getCompletedLineIndexes(cells, day.size);
-
-  if (!lineIndexes.size) {
-    day.cells = cells;
-    return;
-  }
-
-  day.scoreTotal += lineIndexes.size;
-  day.completedArchive = [
-    ...normalizeCompletedArchive(day.completedArchive),
-    ...cells
-      .filter((task, index) => lineIndexes.has(index) && task.text.trim())
-      .map((task) => ({ id: task.id || crypto.randomUUID(), text: task.text.trim() }))
-  ];
-
-  const remainingTasks = cells.filter(
-    (task, index) => task.text.trim() && !lineIndexes.has(index)
-  );
-
-  day.cells = refillCellsWithShuffledTasks(
-    remainingTasks,
-    day.size * day.size,
-    [...lineIndexes]
-  );
-
-  triggerLineClearFeedback([...lineIndexes]);
-}
-
-function triggerLineClearFeedback(indexes) {
-  state.lineClearPulse = indexes;
-  queueTaskEntryFocus();
-
-  if (state.lineClearTimer) {
-    window.clearTimeout(state.lineClearTimer);
-  }
-
-  state.lineClearTimer = window.setTimeout(() => {
-    state.lineClearPulse = [];
-    state.lineClearTimer = 0;
-    render();
-  }, 650);
-}
-
-function triggerNewTaskFeedback(index) {
-  state.newTaskPulse = [index];
-
-  if (state.newTaskTimer) {
-    window.clearTimeout(state.newTaskTimer);
-  }
-
-  state.newTaskTimer = window.setTimeout(() => {
-    state.newTaskPulse = [];
-    state.newTaskTimer = 0;
-    render();
-  }, 520);
-}
-
-function queueTaskEntryFocus() {
-  state.shouldFocusTaskEntry = true;
-}
-
-function getCompletedLineIndexes(cells, size) {
-  return new Set(getCompletedLines(cells, size).flat());
-}
-
-function getCompletedLines(cells, size) {
-  const lines = [];
-
-  for (let row = 0; row < size; row += 1) {
-    lines.push(Array.from({ length: size }, (_, column) => row * size + column));
-  }
-
-  for (let column = 0; column < size; column += 1) {
-    lines.push(Array.from({ length: size }, (_, row) => row * size + column));
-  }
-
-  lines.push(Array.from({ length: size }, (_, index) => index * (size + 1)));
-  lines.push(Array.from({ length: size }, (_, index) => (index + 1) * (size - 1)));
-
-  return lines.filter((line) => line.every((index) => cells[index].text.trim() && cells[index].done));
-}
-
-function getOpenCellIndexes(cells) {
-  return normalizeTasks(cells, 9)
-    .map((task, index) => (!task.text.trim() ? index : -1))
-    .filter((index) => index >= 0);
-}
-
-function countOpenSlots(day) {
-  return getOpenCellIndexes(day.cells).length;
-}
-
-function getCompletionRate(day) {
-  if (!day) {
-    return 0;
-  }
-
-  const cells = normalizeTasks(day.cells, day.size * day.size);
-  const activeTasks = cells.filter((task) => task.text.trim()).length;
-  const activeCompleted = cells.filter((task) => task.text.trim() && task.done).length;
-  const totalTasks = activeTasks + (Number(day.scoreTotal) || 0);
-
-  if (!totalTasks) {
-    return 0;
-  }
-
-  return Math.round(((activeCompleted + (Number(day.scoreTotal) || 0)) / totalTasks) * 100);
-}
-
-function renderStatsHistory() {
-  elements.statsHistory.innerHTML = "";
-
-  for (let offset = 0; offset < HISTORY_RETENTION_DAYS; offset += 1) {
-    const date = shiftISODate(todayISO(), -offset);
-    const day = state.days[date];
-    const closedCount = getClosedTasksForDay(day).length;
-    const activeLevel = getHistoryIntensity(day);
-    const item = document.createElement("article");
-
-    item.className = `history-item level-${activeLevel}`;
-    item.innerHTML = `
-      <strong>${formatShortDate(date)}</strong>
-      <span>${closedCount}</span>
-    `;
-    item.setAttribute(
-      "aria-label",
-      `${formatAccessibleDate(date)}: ${closedCount} closed tasks`
-    );
-    item.addEventListener("click", () => {
-      openHistoryDetail(date);
-    });
-
-    elements.statsHistory.appendChild(item);
-  }
-}
-
-function renderHistoryDetail() {
-  const isVisible = Boolean(state.selectedHistoryDate);
-  elements.historyDetail.classList.toggle("visible", isVisible);
-  elements.historyDetail.setAttribute("aria-hidden", String(!isVisible));
-
-  if (!isVisible) {
-    elements.historyDetailList.innerHTML = "";
-    return;
-  }
-
-  const date = state.selectedHistoryDate;
-  const day = state.days[date] || null;
-  const closedTasks = getClosedTasksForDay(day);
-
-  elements.historyDetailTitle.textContent = formatAccessibleDate(date);
-  elements.historyDetailList.innerHTML = "";
-
-  if (!closedTasks.length) {
-    const empty = document.createElement("p");
-    empty.className = "history-detail-empty";
-    empty.textContent = "No closed tasks saved for this day yet.";
-    elements.historyDetailList.appendChild(empty);
-    return;
-  }
-
-  closedTasks.forEach((task, index) => {
-    const item = document.createElement("article");
-    item.className = "history-detail-item";
-    item.innerHTML = `<span>${index + 1}</span><textarea class="history-detail-text" rows="2" spellcheck="false">${task.text}</textarea>`;
-    const text = item.querySelector(".history-detail-text");
-
-    text.addEventListener("blur", () => {
-      commitHistoryTaskText(date, task, text.value);
-    });
-
-    text.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        text.blur();
-      }
-
-      if (event.key === "Escape") {
-        text.value = task.text;
-        text.blur();
-      }
-    });
-
-    elements.historyDetailList.appendChild(item);
-  });
-}
-
-function openHistoryDetail(date) {
-  state.selectedHistoryDate = date;
-  renderHistoryDetail();
-}
-
-function closeHistoryDetail() {
-  state.selectedHistoryDate = "";
-  renderHistoryDetail();
-}
-
-function commitHistoryTaskText(date, task, nextText) {
-  const normalizedNext = nextText.trim();
-  const normalizedPrevious = task.text.trim();
-
-  if (!normalizedNext || normalizedNext === normalizedPrevious) {
-    renderHistoryDetail();
-    return;
-  }
-
-  updateDay(date, (day) => {
-    if (task.source === "archive") {
-      day.completedArchive = normalizeCompletedArchive(day.completedArchive).map((entry) =>
-        entry.id === task.id
-          ? { ...entry, text: normalizedNext }
-          : entry
-      );
-      return;
-    }
-
-    const cells = normalizeTasks(day.cells, day.size * day.size).map((cell) =>
-      cell.id === task.id
-        ? { ...cell, text: normalizedNext }
-        : cell
-    );
-    day.cells = cells;
-  });
-
-  renderHistoryDetail();
-}
-
-function getAverageCompletionRate(days, span) {
-  const rates = [];
-
-  for (let offset = 0; offset < span; offset += 1) {
-    const date = shiftISODate(todayISO(), -offset);
-    rates.push(getCompletionRate(days[date]));
-  }
-
-  return Math.round(rates.reduce((sum, rate) => sum + rate, 0) / span);
-}
-
-function hasFullDayWindow(days, span) {
-  const entries = Object.keys(days).sort();
-
-  if (!entries.length) {
-    return false;
-  }
-
-  const earliestDate = entries[0];
-  return earliestDate <= shiftISODate(todayISO(), -(span - 1));
-}
-
-function getCurrentStreak(days) {
-  let streak = 0;
-
-  for (let offset = 0; offset < HISTORY_RETENTION_DAYS; offset += 1) {
-    const date = shiftISODate(todayISO(), -offset);
-
-    if (!hasCompletedTask(days[date])) {
-      break;
-    }
-
-    streak += 1;
-  }
-
-  return streak;
-}
-
-function hasCompletedTask(day) {
-  return getCompletionCount(day) > 0;
-}
-
-function getCompletionCount(day) {
-  if (!day) {
-    return 0;
-  }
-
-  const cells = normalizeTasks(day.cells, 9);
-  const activeCompleted = cells.filter((task) => task.text.trim() && task.done).length;
-  return activeCompleted + (Number(day.scoreTotal) || 0);
-}
-
-function getClosedTasksForDay(day) {
-  if (!day) {
-    return [];
-  }
-
-  const archived = normalizeCompletedArchive(day.completedArchive);
-  const currentClosed = normalizeTasks(day.cells, 9)
-    .filter((task) => task.text.trim() && task.done)
-    .map((task) => ({
-      id: task.id || crypto.randomUUID(),
-      text: task.text.trim(),
-      source: "cell"
-    }));
-
-  return [
-    ...archived.map((task) => ({ ...task, source: "archive" })),
-    ...currentClosed
-  ];
-}
-
-function getHistoryIntensity(day) {
-  const rate = getCompletionRate(day);
-
-  if (rate >= 100) {
-    return 4;
-  }
-
-  if (rate >= 70) {
-    return 3;
-  }
-
-  if (rate >= 35) {
-    return 2;
-  }
-
-  if (rate > 0) {
-    return 1;
-  }
-
-  return 0;
-}
-
-function emptyTask() {
-  return { id: "", text: "", done: false };
-}
-
-function refillCellsWithShuffledTasks(tasks, totalCells, preferredIndexes = []) {
-  const shuffledTasks = shuffleTasks(tasks);
-  const cells = buildTasks(totalCells);
-  const availableIndexes = Array.from({ length: totalCells }, (_, index) => index);
-
-  if (shuffledTasks.length && preferredIndexes.length) {
-    const shuffledPreferred = shuffleTasks(preferredIndexes);
-    const forcedIndex = shuffledPreferred[0];
-    cells[forcedIndex] = shuffledTasks.shift();
-    availableIndexes.splice(availableIndexes.indexOf(forcedIndex), 1);
-  }
-
-  shuffleTasks(availableIndexes);
-
-  shuffledTasks.forEach((task, index) => {
-    cells[availableIndexes[index]] = task;
-  });
-
-  return cells;
-}
-
-function shuffleTasks(tasks) {
-  const shuffled = [...tasks];
-
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
-  }
-
-  return shuffled;
 }
 
 function pruneDays() {
@@ -1031,31 +1883,11 @@ function pruneStoredDays(days) {
   const cutoff = new Date(`${todayISO()}T12:00:00`);
   cutoff.setDate(cutoff.getDate() - (HISTORY_RETENTION_DAYS - 1));
 
-  // Keep only the last 21 days of history in storage.
   return Object.fromEntries(
     entries
       .filter(([date]) => new Date(`${date}T12:00:00`) >= cutoff)
       .map(([date, day]) => [date, normalizeDayData(day)])
   );
-}
-
-function normalizeDayData(day) {
-  const normalizedCells = normalizeTasks(day?.cells || day?.tasks, 9);
-  const createdTotal = Number(day?.createdTotal);
-  const completedTotal = Number(day?.completedTotal);
-
-  return {
-    size: 3,
-    cells: normalizedCells,
-    createdTotal: Number.isFinite(createdTotal)
-      ? createdTotal
-      : normalizedCells.filter((task) => task.text.trim()).length,
-    completedTotal: Number.isFinite(completedTotal)
-      ? completedTotal
-      : normalizedCells.filter((task) => task.done && task.text.trim()).length,
-    scoreTotal: Number(day?.scoreTotal) || (Number(day?.linesClearedTotal) || 0) * 3,
-    completedArchive: normalizeCompletedArchive(day?.completedArchive)
-  };
 }
 
 function normalizeTemplates(templates) {
@@ -1069,10 +1901,68 @@ function normalizeTemplates(templates) {
     }));
 }
 
+function shuffleList(items) {
+  const shuffled = [...items];
+
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+
+  return shuffled;
+}
+
+function formatCellLabel(index) {
+  const row = Math.floor(index / GRID_SIZE) + 1;
+  const column = ["A", "B", "C"][index % GRID_SIZE];
+  return `${column}${row}`;
+}
+
+function buildLineDefinitions(size) {
+  const lines = [];
+
+  for (let row = 0; row < size; row += 1) {
+    lines.push({
+      key: `row-${row}`,
+      indexes: Array.from({ length: size }, (_, column) => row * size + column)
+    });
+  }
+
+  for (let column = 0; column < size; column += 1) {
+    lines.push({
+      key: `col-${column}`,
+      indexes: Array.from({ length: size }, (_, row) => row * size + column)
+    });
+  }
+
+  lines.push({
+    key: "diag-main",
+    indexes: Array.from({ length: size }, (_, index) => index * (size + 1))
+  });
+
+  lines.push({
+    key: "diag-anti",
+    indexes: Array.from({ length: size }, (_, index) => (index + 1) * (size - 1))
+  });
+
+  return lines;
+}
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function todayISO() {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
+}
+
+function shiftISODate(date, days) {
+  const shifted = new Date(`${date}T12:00:00`);
+  shifted.setDate(shifted.getDate() + days);
+  return shifted.toISOString().slice(0, 10);
 }
 
 function formatShortDate(date) {
@@ -1090,8 +1980,19 @@ function formatAccessibleDate(date) {
   }).format(new Date(`${date}T12:00:00`));
 }
 
-function shiftISODate(date, days) {
-  const shifted = new Date(`${date}T12:00:00`);
-  shifted.setDate(shifted.getDate() + days);
-  return shifted.toISOString().slice(0, 10);
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator) || location.protocol === "file:") {
+    return;
+  }
+
+  const register = () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  };
+
+  if (document.readyState === "complete") {
+    register();
+    return;
+  }
+
+  window.addEventListener("load", register, { once: true });
 }

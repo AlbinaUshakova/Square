@@ -3,33 +3,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="description" content="Square is a minimalist daily 3x3 task grid with line clears, task history, and a 21-day local record.">
+  <meta name="theme-color" content="#f6ead9">
+  <meta name="application-name" content="Square">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Square">
+  <meta name="format-detection" content="telephone=no">
   <title>Square</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="apple-touch-icon" href="assets/logo.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="onboarding" class="onboarding" aria-hidden="true" hidden>
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
-      <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close onboarding">×</button>
+      <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close instructions">×</button>
       <p class="onboarding-kicker">How It Works</p>
-      <h1 id="onboardingTitle">Fill the square. Clear the line.</h1>
-      <div class="onboarding-steps">
+      <h1 id="onboardingTitle">Fill the square. Win the day.</h1>
+        <div class="onboarding-steps">
         <div class="onboarding-step">
           <strong>1. Add a task</strong>
-          <p>Type below and send a task into a random open cell.</p>
+          <p>Type a task and it lands in a random open cell.</p>
         </div>
         <div class="onboarding-step">
-          <strong>2. Save typical tasks</strong>
-          <p>Open Library to save recurring tasks or send one straight into today’s square with Use.</p>
+          <strong>2. Complete tasks</strong>
+          <p>Tap anywhere on a task to mark it done. Completed cells change color.</p>
         </div>
         <div class="onboarding-step">
           <strong>3. Clear a line</strong>
-          <p>Mark tasks done. A full row, column, or diagonal clears automatically.</p>
+          <p>Complete any row, column, or diagonal. Completed tasks stay on the board.</p>
         </div>
         <div class="onboarding-step">
-          <strong>4. Review your days</strong>
-          <p>Open Stats to see your 21-day chart and tap any day to review closed tasks.</p>
+          <strong>4. Win the day</strong>
+          <p>Your first completed line wins the day. Keep going for extra lines.</p>
         </div>
       </div>
       <div class="onboarding-actions">
@@ -53,21 +61,38 @@
     <main class="app-views">
       <section class="view-panel active" data-view-panel="tasks" role="tabpanel" aria-labelledby="tasksTab">
         <div class="tasks-stack">
+          <section class="mobile-progress-strip" aria-hidden="true">
+            <div class="progress-copy progress-copy-mobile">
+              <p id="mobileProgressMeta" class="progress-meta">0 tasks done</p>
+              <p id="mobileProgressSummary" class="progress-summary">1 line to win today</p>
+            </div>
+          </section>
           <section class="panel panel-main panel-grid">
             <div id="grid" class="task-grid" aria-live="polite"></div>
           </section>
           <section class="panel panel-main panel-composer">
             <section class="composer" aria-labelledby="composerTitle">
             <div class="composer-head">
-              <h2 id="composerTitle">Task Input</h2>
-              <span id="openSlots" class="muted">0 open slots</span>
+              <h2 id="composerTitle" class="composer-title">Tasks</h2>
+            </div>
+            <div class="progress-copy">
+              <p id="progressMeta" class="progress-meta">0 tasks done</p>
+              <p id="progressSummary" class="progress-summary">1 line to win today</p>
+              <p id="progressDetail" class="progress-detail">Complete any row, column, or diagonal.</p>
             </div>
             <form id="taskForm" class="task-form">
               <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Add task</button>
             </form>
+            <div id="taskFullState" class="task-full-state" hidden>
+              <strong>Square is full</strong>
+              <p>Complete or remove a task to open a cell.</p>
+            </div>
             <div id="taskSuggestions" class="task-suggestions" aria-live="polite"></div>
-            <p id="taskHint" class="task-hint">Random open cell.</p>
+            <div id="taskPlacement" class="task-placement" aria-live="polite"></div>
+            <p id="taskHint" class="task-hint">TASKS LAND IN A RANDOM OPEN CELL.</p>
+            <p id="taskHintTask" class="task-hint-task"></p>
+            <p id="openSlots" class="task-open-cells">9 open cells</p>
             </section>
           </section>
         </div>
@@ -75,13 +100,17 @@
 
       <section class="view-panel" data-view-panel="stats" role="tabpanel" aria-labelledby="statsTab">
         <section class="panel panel-stats">
+          <div id="statsOverview" class="stats-overview"></div>
           <div class="stats-chart-block">
+            <div class="history-head">
+              <h2>Last 21 days</h2>
+              <p class="history-meta">Tasks completed each day.</p>
+            </div>
             <div id="statsChart" class="stats-chart" aria-label="21-day chart" role="img"></div>
           </div>
           <div class="history-block">
             <div class="history-head">
-              <h2>21-day view</h2>
-              <p class="history-meta">Stored for 21 days.</p>
+              <h2>Recent days</h2>
             </div>
             <div id="statsHistory" class="history-list"></div>
           </div>
@@ -94,10 +123,10 @@
             <div class="composer-head">
               <h2 id="templateTitle">Typical tasks</h2>
             </div>
-            <p class="template-copy">Save recurring tasks here, so they appear by the first letters while you type in the square.</p>
+            <p class="template-copy">Save tasks you use regularly.</p>
             <form id="templateForm" class="task-form">
               <input id="templateEntry" class="task-entry" type="text" maxlength="120" placeholder="Add a typical task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
-              <button class="task-submit" type="submit">Save task</button>
+              <button class="task-submit" type="submit">Save</button>
             </form>
             <div id="templateList" class="template-list"></div>
           </section>
@@ -108,8 +137,39 @@
 
   <div id="historyDetail" class="history-detail" aria-hidden="true">
     <div class="history-detail-card" role="dialog" aria-modal="true" aria-labelledby="historyDetailTitle">
-      <h3 id="historyDetailTitle" class="history-detail-date"></h3>
+      <div class="history-detail-head">
+        <h3 id="historyDetailTitle" class="history-detail-date"></h3>
+        <button id="historyDetailClose" class="history-detail-close" type="button" aria-label="Close day details">×</button>
+      </div>
+      <p id="historyDetailMeta" class="history-detail-meta"></p>
+      <div id="historyDetailBoard" class="history-detail-board"></div>
       <div id="historyDetailList" class="history-detail-list"></div>
+    </div>
+  </div>
+
+  <div id="dayPlanner" class="day-planner" aria-hidden="true" hidden>
+    <div class="day-planner-card" role="dialog" aria-modal="true" aria-labelledby="dayPlannerTitle">
+      <div class="history-detail-head">
+        <div>
+          <p class="onboarding-kicker">New Day</p>
+          <h2 id="dayPlannerTitle">Plan a new day</h2>
+        </div>
+        <button id="dayPlannerClose" class="history-detail-close" type="button" aria-label="Close new day planner">×</button>
+      </div>
+      <p class="template-copy">Choose what to do with the unfinished tasks from yesterday.</p>
+      <div id="dayPlannerList" class="day-planner-list"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="app-toast" aria-live="polite" hidden></div>
+
+  <div id="taskDetail" class="history-detail" aria-hidden="true">
+    <div class="history-detail-card task-detail-card" role="dialog" aria-modal="true" aria-labelledby="taskDetailTitle">
+      <div class="history-detail-head">
+        <h3 id="taskDetailTitle" class="history-detail-date">Task</h3>
+        <button id="taskDetailClose" class="history-detail-close" type="button" aria-label="Close task details">×</button>
+      </div>
+      <p id="taskDetailText" class="task-detail-text"></p>
     </div>
   </div>
 
@@ -117,8 +177,12 @@
     <div class="task-cell">
       <input type="checkbox" class="task-check">
       <label class="checkmark"></label>
-      <button class="task-delete" type="button" aria-label="Delete task">×</button>
-      <textarea class="task-text" maxlength="120" rows="3" spellcheck="false"></textarea>
+      <span class="task-done-badge">DONE</span>
+      <button class="task-remove-button" type="button" aria-label="Remove task">×</button>
+      <div class="task-copy">
+        <div class="task-text-display"></div>
+        <textarea class="task-text-editor" maxlength="120" rows="3" spellcheck="false" hidden></textarea>
+      </div>
     </div>
   </template>
 
