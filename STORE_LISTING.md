@@ -6,9 +6,9 @@ The native bundle/package ID remains `com.albinaushakova.square`.
 
 ## Public URLs
 
-- App: https://sqared.vercel.app/
-- Privacy Policy: https://sqared.vercel.app/privacy.html
-- Support: https://sqared.vercel.app/support.html
+- App: https://squared-daily.vercel.app/
+- Privacy Policy: https://squared-daily.vercel.app/privacy.html
+- Support: https://squared-daily.vercel.app/support.html
 
 ## Positioning
 
@@ -87,12 +87,12 @@ Fill the square. Win the day.
 
 ## Privacy
 
-- Privacy Policy URL: https://sqared.vercel.app/privacy.html
+- Privacy Policy URL: https://squared-daily.vercel.app/privacy.html
 - Current App Privacy recommendation: **Data Not Collected**, while all task/history/template data stays on-device and no analytics, ads, account system, or backend SDK is added.
 
 ## Support
 
-- Support URL: https://sqared.vercel.app/support.html
+- Support URL: https://squared-daily.vercel.app/support.html
 
 ## Recommended pricing
 
@@ -177,11 +177,11 @@ Re-check the Data safety answers if any SDK, analytics, crash reporting, sign-in
 
 ## Privacy Policy
 
-https://sqared.vercel.app/privacy.html
+https://squared-daily.vercel.app/privacy.html
 
 ## Support
 
-https://sqared.vercel.app/support.html
+https://squared-daily.vercel.app/support.html
 
 ## Recommended pricing
 
