@@ -1,6 +1,6 @@
 {
-  "name": "Square",
-  "short_name": "Square",
+  "name": "Squared Daily",
+  "short_name": "Squared",
   "description": "A minimalist daily 3x3 task grid with line clears and a 21-day local history.",
   "start_url": "./",
   "scope": "./",
