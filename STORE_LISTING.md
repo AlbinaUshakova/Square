@@ -1,6 +1,6 @@
-# Sqared — Store Listing Copy
+# Squared Daily — Store Listing Copy
 
-Recommended public brand for the first store release: **Sqared**.
+Recommended public brand for the first store release: **Squared Daily**.
 
 The native bundle/package ID remains `com.albinaushakova.square`.
 
@@ -12,7 +12,7 @@ The native bundle/package ID remains `com.albinaushakova.square`.
 
 ## Positioning
 
-Sqared is a lightweight daily productivity app that turns a to-do list into a 3x3 challenge. Users add up to nine tasks and win the day by completing any row, column, or diagonal.
+Squared Daily is a lightweight daily productivity app that turns a to-do list into a 3x3 challenge. Users add up to nine tasks and win the day by completing any row, column, or diagonal.
 
 Primary audience: people who want a smaller, more playful alternative to an endless task list.
 
@@ -24,7 +24,7 @@ Core message: **Fill the square. Win the day.**
 
 ## App name
 
-**Sqared**
+**Squared Daily**
 
 ## Subtitle
 
@@ -42,7 +42,7 @@ Core message: **Fill the square. Win the day.**
 
 Your day doesn't need another endless to-do list.
 
-Sqared turns your daily tasks into a simple 3x3 challenge. Add up to nine tasks, then complete any row, column, or diagonal to win the day.
+Squared Daily turns your daily tasks into a simple 3x3 challenge. Add up to nine tasks, then complete any row, column, or diagonal to win the day.
 
 HOW IT WORKS
 
@@ -54,7 +54,7 @@ HOW IT WORKS
 
 BUILT FOR DAILY FOCUS
 
-Sqared is intentionally small. Nine spaces help you choose what matters instead of building an endless backlog.
+Squared Daily is intentionally small. Nine spaces help you choose what matters instead of building an endless backlog.
 
 SEE YOUR PROGRESS
 
@@ -66,11 +66,11 @@ Keep common tasks in your Library so you can quickly use them again.
 
 PRIVATE BY DEFAULT
 
-Your tasks and history stay on your device. No account is required, and Sqared does not need a cloud backend to work.
+Your tasks and history stay on your device. No account is required, and Squared Daily does not need a cloud backend to work.
 
 WORKS OFFLINE
 
-Once installed, Sqared can be used without an internet connection.
+Once installed, Squared Daily can be used without an internet connection.
 
 Fill the square. Win the day.
 
@@ -79,8 +79,6 @@ Fill the square. Win the day.
 `todo,planner,focus,checklist,organizer,routine,goals,habits,offline,grid`
 
 72 bytes; Apple limit: 100 bytes.
-
-The keyword list intentionally avoids repeating words already used in the app name, subtitle, or primary category.
 
 ## Category
 
@@ -111,7 +109,7 @@ The keyword list intentionally avoids repeating words already used in the app na
 
 ## App name
 
-**Sqared**
+**Squared Daily**
 
 ## Short description
 
@@ -121,11 +119,11 @@ The keyword list intentionally avoids repeating words already used in the app na
 
 ## Full description
 
-Sqared is a simple daily planner built around a 3x3 task grid.
+Squared Daily is a simple daily planner built around a 3x3 task grid.
 
 Instead of managing an endless to-do list, choose up to nine tasks for your day. Complete any row, column, or diagonal to win the day.
 
-HOW SQARED WORKS
+HOW SQUARED DAILY WORKS
 
 Add your tasks and they land in open cells on the grid. Mark tasks complete as you go. Finish three tasks in a line and you've cleared a line. Your first completed line wins the day.
 
@@ -143,11 +141,11 @@ Save tasks you do often in the Library and add them back to your square whenever
 
 PRIVATE AND SIMPLE
 
-Sqared doesn't require an account. Your tasks, history, and saved tasks stay on your device. There is no cloud account or backend required for the core experience.
+Squared Daily doesn't require an account. Your tasks, history, and saved tasks stay on your device. There is no cloud account or backend required for the core experience.
 
 OFFLINE FRIENDLY
 
-Once installed, Sqared can be used without an internet connection.
+Once installed, Squared Daily can be used without an internet connection.
 
 Fill the square. Win the day.
 
@@ -218,10 +216,14 @@ Use 4–5 screenshots rather than showing every screen with equal weight.
 
 Primary headline: **Fill the square. Win the day.**
 
-Visual: large 3x3 Sqared board with one completed line, using the app's warm paper-like visual style. Keep the composition simple and avoid stuffing the feature graphic with UI labels.
+Visual: large 3x3 Squared Daily board with one completed line, using the app's warm paper-like visual style. Keep the composition simple and avoid stuffing the feature graphic with UI labels.
 
 ---
 
 # Brand note
 
-The store-facing recommendation is **Sqared**, while the code currently uses **Square** as the display name. Before the final native release build, decide whether to align the visible app name in Capacitor, Android, iOS, PWA metadata, Privacy, and Support pages to **Sqared**. Do not change the package/bundle ID.
+Store-facing and system display name: **Squared Daily**.
+
+Launcher/PWA short name: **Squared**.
+
+Keep the bundle/package ID unchanged: `com.albinaushakova.square`.
