@@ -2,6 +2,14 @@
 
 This branch prepares Square for App Store and Google Play submission.
 
+## Public URLs
+
+- App: https://sqared.vercel.app/
+- Privacy Policy: https://sqared.vercel.app/privacy.html
+- Support: https://sqared.vercel.app/support.html
+
+Use these URLs in App Store Connect and Google Play Console. Confirm the Privacy Policy and Support URLs resolve from the production deployment before submission.
+
 ## Toolchain
 
 - Node.js 22 (`.nvmrc`)
@@ -31,7 +39,8 @@ Commit the newly generated `package-lock.json` after `npm install`.
 6. Build a signed Android App Bundle (`.aab`).
 7. Test the release build on at least one physical Android device.
 8. Complete Google Play Data safety using the current behavior: tasks/history/templates are stored locally and are not sent to a backend.
-9. Use the deployed `privacy.html` URL as the Privacy Policy URL and `support.html` as the support destination where applicable.
+9. Set Privacy Policy URL to `https://sqared.vercel.app/privacy.html`.
+10. Use `https://sqared.vercel.app/support.html` as the public support destination where applicable.
 
 ## iOS
 
@@ -44,7 +53,7 @@ Commit the newly generated `package-lock.json` after `npm install`.
 7. Run `pod install` / `npx cap sync ios` as needed after dependency installation.
 8. Archive a Release build and validate it in Xcode before upload.
 9. Complete App Privacy as no data collected only while the app continues to keep user task data on-device and no analytics/ads/backend SDKs are added.
-10. Add the deployed privacy and support URLs in App Store Connect.
+10. Set Privacy Policy URL to `https://sqared.vercel.app/privacy.html` and Support URL to `https://sqared.vercel.app/support.html` in App Store Connect.
 
 ## Store assets still needed
 
