@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "Square mobile wrapper setup via Capacitor.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "build:web": "node scripts/prepare-capacitor.mjs",
     "cap:sync": "npm run build:web && npx cap sync",
@@ -10,11 +13,11 @@
     "cap:open:android": "npx cap open android"
   },
   "dependencies": {
-    "@capacitor/android": "^7.2.0",
-    "@capacitor/core": "^7.2.0",
-    "@capacitor/ios": "^7.2.0"
+    "@capacitor/android": "^8.0.2",
+    "@capacitor/core": "^8.0.2",
+    "@capacitor/ios": "^8.0.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.2.0"
+    "@capacitor/cli": "^8.0.2"
   }
 }
