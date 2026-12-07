@@ -235,3 +235,44 @@ test("deleting a library entry is saved immediately and leaves placed tasks inta
   assert.equal(subject.read('ensureDay("2026-12-07").cells[0].text'), "Read 10 pages");
   assert.equal(subject.read("state.toast"), null);
 });
+
+
+test("line guidance never promises a line through an empty space", () => {
+  const subject = app({ "2026-12-07": board([task("Read", true), task("Run", true)]) });
+  const progress = subject.read('getLineProgress(ensureDay("2026-12-07"))');
+  assert.equal(progress.next, null);
+  assert.equal(progress.recommendation, null);
+  assert.equal(progress.collected, 0);
+  assert.equal(progress.lines.length, 8);
+});
+
+test("the next-line hint chooses the task that completes the most lines", () => {
+  const subject = app({ "2026-12-07": board(Array.from({ length: 9 }, (_, i) => task(`Task ${i}`, i !== 4))) });
+  const progress = subject.read('getLineProgress(ensureDay("2026-12-07"))');
+  assert.equal(progress.collected, 4);
+  assert.equal(progress.recommendation.index, 4);
+  assert.equal(progress.recommendation.weight, 4);
+  assert.equal(progress.next.remaining, 1);
+  assert.ok(progress.next.indexes.includes(4));
+  subject.run('toggleTaskDone(4, true);');
+  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).collected'), 8);
+  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).next'), null);
+});
+
+test("the closest available line is selected before a distant one", () => {
+  const subject = app({ "2026-12-07": board(Array.from({ length: 9 }, (_, i) => task(`Task ${i}`, i === 6))) });
+  const progress = subject.read('getLineProgress(ensureDay("2026-12-07"))');
+  assert.equal(progress.next.remaining, 2);
+  assert.ok(progress.next.indexes.includes(6));
+});
+
+test("the small square's six-line collection updates when completion is undone", () => {
+  const subject = app({ "2026-12-07": { ...board(Array.from({ length: 4 }, (_, i) => task(`Small ${i}`, true))), size: 2 } }, 2);
+  const progress = subject.read('getLineProgress(ensureDay("2026-12-07"))');
+  assert.equal(progress.lines.length, 6);
+  assert.equal(progress.collected, 6);
+  assert.equal(progress.next, null);
+  subject.run('toggleTaskDone(0, false);');
+  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).collected'), 3);
+  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).recommendation.weight'), 3);
+});

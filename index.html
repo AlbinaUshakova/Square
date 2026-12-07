@@ -32,16 +32,28 @@
       <section class="view-panel active" data-view-panel="tasks" role="tabpanel" aria-labelledby="tasksTab">
         <div class="tasks-stack">
           <section class="mobile-progress-strip" aria-label="Today's progress">
-            <div class="progress-copy progress-copy-mobile">
+            <div class="line-heading">
+              <p id="mobileProgressSummary" class="progress-summary" aria-live="polite">0 lines today</p>
               <p id="mobileProgressMeta" class="progress-meta">0 of 9 tasks completed</p>
-              <p id="mobileProgressSummary" class="progress-summary" aria-describedby="lineHelp">0 lines today</p>
-              <p id="lineHelp" class="quiet-hint">Finish a row, column, or diagonal to make a line.</p>
             </div>
-            <div class="square-size-picker" role="group" aria-label="Square size" aria-describedby="boardSizeHelp">
-              <button class="square-size-button" type="button" data-square-size="2" aria-pressed="false">2×2 · 4</button>
-              <button class="square-size-button" type="button" data-square-size="3" aria-pressed="true">3×3 · 9</button>
+            <div id="lineCollection" class="line-collection" role="list" aria-label="Today's lines"></div>
+            <div class="line-bottom">
+              <div class="line-next">
+                <p id="lineHelp" class="line-next-title">Your first line starts here.</p>
+                <p id="nextLineTask" class="line-next-task">Finish a row, column, or diagonal.</p>
+              </div>
+              <details id="boardOptions" class="board-options">
+                <summary aria-label="Square size"><span id="boardSizeLabel">3×3</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+                <div class="board-options-panel">
+                  <strong>Square size</strong>
+                  <div class="square-size-picker" role="group" aria-label="Square size" aria-describedby="boardSizeHelp">
+                    <button class="square-size-button" type="button" data-square-size="2" aria-pressed="false">2×2 · 4 tasks</button>
+                    <button class="square-size-button" type="button" data-square-size="3" aria-pressed="true">3×3 · 9 tasks</button>
+                  </div>
+                  <p id="boardSizeHelp" class="quiet-hint board-size-help">Choose a size before adding tasks.</p>
+                </div>
+              </details>
             </div>
-            <p id="boardSizeHelp" class="quiet-hint board-size-help">2×2: 4 tasks · 3×3: 9 tasks. Choose before adding tasks.</p>
           </section>
           <section class="panel panel-main panel-grid">
             <div id="grid" class="task-grid" aria-live="polite"></div>
@@ -80,9 +92,9 @@
           <div class="stats-chart-block">
             <div class="history-head">
               <h2>Last 21 days</h2>
-              <p class="history-meta">Tasks completed each day.</p>
+              <p class="history-meta">Lines collected each day. Every line counts.</p>
             </div>
-            <div id="statsChart" class="stats-chart" aria-label="21-day chart" role="img"></div>
+            <div id="statsChart" class="stats-chart" aria-label="Lines collected over 21 days" role="img"></div>
           </div>
           <div class="history-block">
             <div class="history-head">
@@ -97,11 +109,11 @@
         <section class="panel">
           <section class="template-library" aria-labelledby="templateTitle">
             <div class="composer-head">
-              <h2 id="templateTitle">Typical tasks</h2>
+              <h2 id="templateTitle">Your task library</h2>
             </div>
-            <p class="template-copy">Save tasks you use regularly.</p>
+            <p class="template-copy">Keep the tasks you come back to.</p>
             <form id="templateForm" class="task-form">
-              <input id="templateEntry" class="task-entry" type="text" maxlength="120" placeholder="Add a typical task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
+              <input id="templateEntry" class="task-entry" aria-label="Save a reusable task" type="text" maxlength="120" placeholder="Add a typical task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Save</button>
             </form>
             <div id="templateList" class="template-list"></div>
@@ -171,7 +183,7 @@
           <path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/>
         </svg>
       </button>
-      <button class="task-complete-button" type="button" hidden>✓</button>
+      <button class="task-complete-button" type="button" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button>
       <div class="task-copy">
         <div class="task-text-display"></div>
         <textarea class="task-text-editor" maxlength="120" rows="3" spellcheck="false" hidden></textarea>

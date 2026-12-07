@@ -49,6 +49,11 @@ const elements = {
   grid: document.querySelector("#grid"),
   mobileProgressMeta: document.querySelector("#mobileProgressMeta"),
   mobileProgressSummary: document.querySelector("#mobileProgressSummary"),
+  lineCollection: document.querySelector("#lineCollection"),
+  lineHelp: document.querySelector("#lineHelp"),
+  nextLineTask: document.querySelector("#nextLineTask"),
+  boardOptions: document.querySelector("#boardOptions"),
+  boardSizeLabel: document.querySelector("#boardSizeLabel"),
   progressMeta: document.querySelector("#progressMeta"),
   progressSummary: document.querySelector("#progressSummary"),
   progressDetail: document.querySelector("#progressDetail"),
@@ -124,6 +129,21 @@ function init() {
       render();
     });
   });
+  elements.viewTabs.forEach((button, index) => {
+    button.addEventListener("keydown", (event) => {
+      const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+      if (!keys.includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? elements.viewTabs.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + elements.viewTabs.length) % elements.viewTabs.length;
+      state.currentView = elements.viewTabs[next].dataset.view;
+      render();
+      elements.viewTabs[next].focus();
+    });
+  });
+  document.addEventListener("click", (event) => {
+    if (!elements.boardOptions.contains(event.target)) elements.boardOptions.open = false;
+  });
   document.addEventListener("keydown", handleGlobalKeydown);
   window.addEventListener("focus", syncCurrentDay);
   document.addEventListener("visibilitychange", () => {
@@ -162,6 +182,7 @@ function renderViewState() {
     const isActive = button.dataset.view === state.currentView;
     button.classList.toggle("active", isActive);
     button.setAttribute("aria-selected", String(isActive));
+    button.tabIndex = isActive ? 0 : -1;
   });
 
   elements.viewPanels.forEach((panel) => {
@@ -186,6 +207,7 @@ function loadBoardSize() {
 }
 
 function renderBoardSize(day) {
+  elements.boardSizeLabel.textContent = `${day.size}×${day.size}`;
   const occupied = day.cells.some((task) => task.text.trim());
   elements.sizeButtons.forEach((button) => {
     button.setAttribute("aria-pressed", String(Number(button.dataset.squareSize) === day.size));
@@ -202,6 +224,7 @@ function resizeSquare(size) {
   if (size !== 2 && size !== 3) return false;
   const day = ensureDay(state.selectedDate);
   if (day.cells.some((task) => task.text.trim())) return false;
+  elements.boardOptions.open = false;
   state.preferredSize = size;
   localStorage.setItem(BOARD_SIZE_KEY, String(size));
   updateDay(state.selectedDate, (draft) => {
@@ -216,6 +239,7 @@ function resizeSquare(size) {
 
 function renderGrid(day) {
   elements.grid.innerHTML = "";
+  const nextLine = getLineProgress(day).next;
   const recommendation = getRecommendedTask(day);
   const tasks = normalizeTasks(day.cells, getDayCellCount(day));
   const hasActiveTasks = tasks.some((task) => task.text.trim());
@@ -257,6 +281,7 @@ function renderGrid(day) {
     node.classList.toggle("is-done", task.done && task.text.trim());
     node.classList.toggle("is-suggested", isMoveTarget);
     node.classList.toggle("is-recommended", isRecommended);
+    node.classList.toggle("is-next-line", Boolean(nextLine?.completed && nextLine.indexes.includes(index) && !task.done));
     node.classList.toggle("is-editing", isEditing);
     node.dataset.cellLabel = formatCellLabel(index, day.size);
     node.dataset.cellIndex = String(index);
@@ -280,6 +305,9 @@ function renderGrid(day) {
     completeButton.disabled = !hasText;
     completeButton.setAttribute("aria-pressed", String(Boolean(task.done)));
     completeButton.setAttribute("aria-label", `${task.done ? "Undo completion" : "Mark done"}: ${task.text}`);
+    completeButton.title = isRecommended
+      ? `Complete this task to collect ${formatCountLabel(recommendation.weight, "line", "lines")}`
+      : task.done ? "Mark unfinished" : "Mark done";
     completeButton.addEventListener("click", (event) => {
       event.stopPropagation();
       toggleTaskDone(index, !task.done);
@@ -395,7 +423,8 @@ function renderComposer(day) {
   elements.progressMeta.textContent = progress.meta;
   elements.progressSummary.textContent = progress.summary;
   elements.mobileProgressMeta.textContent = progress.meta;
-  elements.mobileProgressSummary.textContent = progress.summary;
+  elements.mobileProgressSummary.innerHTML = `<span class="line-count">${linesCleared}</span><span class="line-count-label">${linesCleared === 1 ? "line" : "lines"}<br>today</span>`;
+  renderLineCollection(day);
   elements.progressDetail.textContent = isFull ? "" : progress.detail;
   elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "cell" : "cells"}`;
   elements.taskEntry.disabled = state.movingTaskIndex !== -1;
@@ -416,6 +445,52 @@ function renderComposer(day) {
 
   renderTaskSuggestions(getTypedTaskQuery());
   renderMoveState(day);
+}
+
+function getLineProgress(day) {
+  const size = getDaySize(day);
+  const cells = normalizeTasks(day.cells, size ** 2);
+  const lines = buildLineDefinitions(size).map((line) => {
+    const completed = line.indexes.filter((index) => cells[index].text.trim() && cells[index].done).length;
+    const empty = line.indexes.filter((index) => !cells[index].text.trim()).length;
+    const [kind, number] = line.key.split("-");
+    const label = kind === "row" ? `Row ${Number(number) + 1}` : kind === "col" ? `Column ${Number(number) + 1}`
+      : number === "main" ? "Downward diagonal" : "Upward diagonal";
+    return { ...line, label, completed, empty, remaining: size - completed };
+  });
+  const recommendation = getRecommendedTask(day);
+  const next = lines.filter((line) => !line.empty && line.remaining > 0)
+    .sort((a, b) => a.remaining - b.remaining
+      || Number(Boolean(recommendation && b.indexes.includes(recommendation.index))) - Number(Boolean(recommendation && a.indexes.includes(recommendation.index))))[0] || null;
+  return { lines, next, recommendation, collected: lines.filter((line) => !line.remaining).length };
+}
+
+function renderLineCollection(day) {
+  const { lines, next, recommendation, collected } = getLineProgress(day);
+  elements.lineCollection.style.setProperty("--line-count", lines.length);
+  elements.lineCollection.innerHTML = lines.map((line) => {
+    const complete = line.remaining === 0;
+    const angle = line.key.startsWith("col") ? 90 : line.key === "diag-main" ? 45 : line.key === "diag-anti" ? -45 : 0;
+    const dots = line.indexes.map((index, position) => {
+      const done = day.cells[index].text.trim() && day.cells[index].done;
+      return `<circle cx="${5 + position * (16 / (day.size - 1))}" cy="12" r="2.4" class="${done ? "filled" : ""}"/>`;
+    }).join("");
+    return `<span class="line-token${complete ? " is-collected" : ""}${next?.key === line.key ? " is-next" : ""}" role="listitem" aria-label="${line.label}: ${line.completed} of ${day.size} tasks completed" title="${line.label}: ${line.completed}/${day.size}"><svg viewBox="0 0 26 24" aria-hidden="true"><g transform="rotate(${angle} 13 12)"><path d="M5 12h16"/>${dots}</g></svg></span>`;
+  }).join("");
+  elements.lineCollection.setAttribute("aria-label", `${collected} of ${lines.length} lines collected today`);
+  const allCollected = collected === lines.length;
+  elements.lineHelp.textContent = allCollected ? "Every line. A full square."
+    : recommendation ? `One task → ${formatCountLabel(recommendation.weight, "new line", "new lines")}`
+    : next ? `${formatCountLabel(next.remaining, "task", "tasks")} to your ${collected ? "next" : "first"} line`
+    : collected ? "There are more lines to collect."
+    : "Your first line starts here.";
+  elements.nextLineTask.textContent = allCollected ? "You made space for what matters."
+    : recommendation ? recommendation.text
+    : next ? next.completed ? "The closest line is highlighted on your square." : "Pick a row, column, or diagonal."
+    : "Finish a row, column, or diagonal.";
+  elements.nextLineTask.title = recommendation?.text || "";
+  elements.lineHelp.classList.toggle("is-close", Boolean(recommendation));
+  elements.mobileProgressSummary.classList.toggle("is-celebrating", state.lineClearPulse.length > 0);
 }
 
 function renderMoveState(day) {
@@ -453,8 +528,8 @@ function renderStatsOverview() {
   elements.statsOverview.innerHTML = "";
 
   const summaries = [
-    { label: "Days with a line", value: countDaysWon(), tone: "is-primary", aria: formatCountLabel(countDaysWon(), "day", "days") },
-    { label: "Lines cleared", value: countTotalLinesCleared(), tone: "is-secondary", aria: formatCountLabel(countTotalLinesCleared(), "line", "lines") },
+    { label: "Lines collected", value: countTotalLinesCleared(), tone: "is-primary", aria: formatCountLabel(countTotalLinesCleared(), "line", "lines") },
+    { label: "Days with a line", value: countDaysWon(), tone: "is-secondary", aria: formatCountLabel(countDaysWon(), "day", "days") },
     { label: "Tasks done", value: countTotalTasksDone(), tone: "is-tertiary", aria: formatCountLabel(countTotalTasksDone(), "task", "tasks") }
   ];
 
@@ -499,7 +574,7 @@ function renderStatsChart() {
     return;
   }
 
-  const maxCount = Math.max(1, ...points.map((point) => point.tasksDone));
+  const maxCount = Math.max(1, ...points.map((point) => point.linesCleared));
   const chartWidth = 640;
   const chartHeight = 170;
   const padding = { top: 18, right: 10, bottom: 30, left: 10 };
@@ -508,7 +583,7 @@ function renderStatsChart() {
   const stepX = points.length > 1 ? plotWidth / (points.length - 1) : plotWidth;
 
   const coordinates = points.map((point, index) => {
-    const ratio = point.tasksDone / maxCount;
+    const ratio = point.linesCleared / maxCount;
     const x = padding.left + (stepX * index);
     const y = padding.top + (plotHeight - (ratio * plotHeight));
     return { ...point, x, y };
@@ -521,7 +596,7 @@ function renderStatsChart() {
   const labelIndexes = new Set([
     0,
     points.length - 1,
-    points.findIndex((point) => point.tasksDone === maxCount),
+    points.findIndex((point) => point.linesCleared === maxCount),
     points.findIndex((point) => point.date === selectedDate)
   ]);
   const weekSeparators = [];
@@ -548,8 +623,8 @@ function renderStatsChart() {
     <svg class="stats-chart-svg" viewBox="0 0 ${chartWidth} ${chartHeight}" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="statsAreaFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="rgba(216, 100, 69, 0.34)"></stop>
-          <stop offset="100%" stop-color="rgba(216, 100, 69, 0.04)"></stop>
+          <stop offset="0%" stop-color="rgba(46, 88, 67, 0.18)"></stop>
+          <stop offset="100%" stop-color="rgba(46, 88, 67, 0.01)"></stop>
         </linearGradient>
       </defs>
       <line x1="${padding.left}" y1="${(padding.top + plotHeight).toFixed(2)}" x2="${(padding.left + plotWidth).toFixed(2)}" y2="${(padding.top + plotHeight).toFixed(2)}" class="stats-chart-baseline"></line>
@@ -560,11 +635,11 @@ function renderStatsChart() {
       <path d="${linePath}" class="stats-chart-line"></path>
       ${coordinates.map((point, index) => `
         <g class="stats-chart-point${point.date === todayISO() ? " today" : ""}${point.won ? " won" : ""}${point.date === selectedDate ? " selected" : ""}">
-          ${labelIndexes.has(index) ? `<text x="${point.x.toFixed(2)}" y="${Math.max(14, point.y - 10).toFixed(2)}" class="stats-chart-label">${point.tasksDone}</text>` : ""}
+          ${labelIndexes.has(index) ? `<text x="${point.x.toFixed(2)}" y="${Math.max(14, point.y - 10).toFixed(2)}" class="stats-chart-label">${point.linesCleared}</text>` : ""}
           ${point.date === selectedDate ? `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="11" class="stats-chart-selected-ring"></circle>` : ""}
           <circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${point.date === todayISO() ? 5.5 : 4.5}" class="stats-chart-dot"></circle>
           ${point.won ? `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="2.1" class="stats-chart-win-dot"></circle>` : ""}
-          <title>${formatShortDate(point.date)}: ${formatCountLabel(point.tasksDone, "task", "tasks")}</title>
+          <title>${formatShortDate(point.date)}: ${formatCountLabel(point.linesCleared, "line", "lines")}</title>
         </g>
       `).join("")}
       ${monthSegments.map((segment) => {
@@ -576,21 +651,11 @@ function renderStatsChart() {
     </svg>
   `;
 
-  const hits = coordinates.map((point) => `
-    <button
-      class="stats-chart-hit${point.date === selectedDate ? " selected" : ""}${point.won ? " won" : ""}"
-      type="button"
-      data-chart-date="${point.date}"
-      style="left:${((point.x / chartWidth) * 100).toFixed(3)}%;top:${((point.y / chartHeight) * 100).toFixed(3)}%;"
-      aria-label="${formatAccessibleDate(point.date)}: ${formatCountLabel(point.tasksDone, "task", "tasks")}, ${formatCountLabel(point.linesCleared, "line", "lines")}${point.won ? ", day won" : ""}"
-    ></button>
-  `).join("");
-
   const selectedPoint = points.find((point) => point.date === selectedDate) || points[points.length - 1];
   const selectedTooltip = `
     <div class="stats-chart-tooltip" aria-live="polite">
       <strong>${formatShortDate(selectedPoint.date)}</strong>
-      <span>${formatCountLabel(selectedPoint.tasksDone, "task", "tasks")}</span>
+      <span>${formatCountLabel(selectedPoint.linesCleared, "line", "lines")}</span>
     </div>
   `;
 
@@ -598,23 +663,10 @@ function renderStatsChart() {
     <div class="stats-chart-frame">
       ${selectedTooltip}
       ${svg}
-      <div class="stats-chart-interactions">${hits}</div>
     </div>
   `;
-  elements.statsChart.setAttribute("role", "group");
-  elements.statsChart.setAttribute(
-    "aria-label",
-    `21-day chart from ${formatShortDate(points[0].date)} to ${formatShortDate(points[points.length - 1].date)}`
-  );
-
-  elements.statsChart.querySelectorAll("[data-chart-date]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.selectedStatsDate = button.dataset.chartDate || "";
-      render();
-      const selectedRow = elements.statsHistory.querySelector(`[data-history-date="${state.selectedStatsDate}"]`);
-      selectedRow?.scrollIntoView({ block: "nearest" });
-    });
-  });
+  elements.statsChart.setAttribute("role", "img");
+  elements.statsChart.setAttribute("aria-label", `Lines collected over the last 21 days. ${formatCountLabel(points.reduce((total, point) => total + point.linesCleared, 0), "line", "lines")} in total. Daily details are available in Recent days.`);
 }
 
 function renderStatsHistory() {
@@ -640,38 +692,32 @@ function renderStatsHistory() {
 
   points.forEach(({ date, day, tasksDone, linesCleared }) => {
     const hasActivity = tasksDone > 0 || linesCleared > 0;
-    const isWon = linesCleared > 0;
-    const item = document.createElement("article");
-    item.className = `history-item level-${getHistoryIntensity(day)}${date === selectedDate ? " selected" : ""}${!hasActivity ? " is-empty" : ""}`;
+    if (!hasActivity) return;
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = `history-item${date === selectedDate ? " selected" : ""}`;
     item.dataset.historyDate = date;
 
     const title = document.createElement("strong");
     title.textContent = formatShortDate(date);
     const meta = document.createElement("span");
-    meta.textContent = hasActivity
-      ? `${formatCountLabel(tasksDone, "task", "tasks")} · ${formatCountLabel(linesCleared, "line", "lines")}${isWon ? " · Day won" : ""}`
-      : "No activity";
+    meta.textContent = `${formatCountLabel(linesCleared, "line", "lines")} · ${formatCountLabel(tasksDone, "task", "tasks")}`;
 
     item.append(title, meta);
     item.setAttribute("aria-label", `${formatAccessibleDate(date)}: ${meta.textContent}`);
-    item.tabIndex = hasActivity ? 0 : -1;
-
-    if (hasActivity) {
-      item.addEventListener("click", () => {
-        state.selectedStatsDate = date;
-        openHistoryDetail(date);
-      });
-      item.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          state.selectedStatsDate = date;
-          openHistoryDetail(date);
-        }
-      });
-    }
+    item.addEventListener("click", () => {
+      state.selectedStatsDate = date;
+      openHistoryDetail(date);
+    });
 
     elements.statsHistory.appendChild(item);
   });
+  if (!elements.statsHistory.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "history-empty";
+    empty.textContent = "Your completed tasks and collected lines will appear here.";
+    elements.statsHistory.appendChild(empty);
+  }
 }
 
 function renderHistoryDetail() {
@@ -942,6 +988,11 @@ function handleGlobalKeydown(event) {
     closeTaskDetail();
     return;
   }
+  if (elements.boardOptions.open) {
+    elements.boardOptions.open = false;
+    elements.boardOptions.querySelector("summary").focus();
+    return;
+  }
 
   if (!elements.dayPlanner.hidden) {
     closeDayPlanner();
@@ -1149,7 +1200,7 @@ function renderTemplates() {
   if (!state.templates.length) {
     const empty = document.createElement("p");
     empty.className = "template-empty";
-    empty.innerHTML = "<strong>No saved tasks yet</strong><span>Save tasks you use regularly.</span>";
+    empty.innerHTML = "<strong>A little less typing next time.</strong><span>Save a task above, then add it to your square whenever you need it.</span>";
     elements.templateList.appendChild(empty);
     return;
   }
@@ -1214,7 +1265,7 @@ function buildTemplateActions(template, editing) {
   const addButton = document.createElement("button");
   addButton.className = "template-use";
   addButton.type = "button";
-  addButton.textContent = "ADD TO SQUARE";
+  addButton.textContent = "Add to square";
   addButton.addEventListener("click", () => {
     useTemplate(template);
   });
@@ -1239,7 +1290,7 @@ function buildTemplateActions(template, editing) {
   removeButton.className = "template-remove";
   removeButton.type = "button";
   removeButton.setAttribute("aria-label", "Delete typical task");
-  removeButton.textContent = "Remove";
+  removeButton.textContent = "Delete";
   removeButton.addEventListener("click", () => {
     removeTemplate(template.id);
   });
@@ -1750,10 +1801,13 @@ function triggerLineClearFeedback(indexes, gainedCount, wonNow) {
     state.lineClearPulse = [];
     state.lineClearTimer = 0;
     render();
-  }, prefersReducedMotion() ? 160 : 420);
+  }, prefersReducedMotion() ? 160 : 850);
 
-  const title = `${formatCountLabel(gainedCount, "line", "lines")} completed`;
-  const detail = `${formatCountLabel(getLinesClearedCount(ensureDay(state.selectedDate)), "line", "lines")} today`;
+  const day = ensureDay(state.selectedDate);
+  const collected = getLinesClearedCount(day);
+  const total = buildLineDefinitions(day.size).length;
+  const title = collected === total ? "Every line collected!" : wonNow ? "Your first line!" : `+${formatCountLabel(gainedCount, "line", "lines")}. Nicely done.`;
+  const detail = `${collected} of ${total} lines collected today`;
 
   showToast(title, detail);
 }
