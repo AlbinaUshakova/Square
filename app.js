@@ -1,20 +1,17 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
-const ONBOARDING_SEEN_KEY = "day-grid-onboarding-seen-v1";
 const BOARD_SIZE_KEY = "day-grid-size-v1";
 const HISTORY_RETENTION_DAYS = 21;
 const GRID_SIZE = 3;
 const GRID_CELLS = GRID_SIZE * GRID_SIZE;
 let taskDetailTrigger = null;
-let taskMenuSelection = null;
+let installPrompt = null;
 
 const state = {
   selectedDate: todayISO(),
   currentView: "tasks",
   selectedHistoryDate: "",
   selectedStatsDate: "",
-  onboardingForcedOpen: false,
-  onboardingContext: "manual",
   dayPlannerDismissedForDate: "",
   isTaskEntryComposing: false,
   editingTaskIndex: -1,
@@ -34,10 +31,7 @@ const state = {
 };
 
 const elements = {
-  onboarding: document.querySelector("#onboarding"),
-  onboardingClose: document.querySelector("#onboardingClose"),
-  onboardingDismiss: document.querySelector("#onboardingDismiss"),
-  helpButton: document.querySelector("#helpButton"),
+  installButton: document.querySelector("#installButton"),
   historyDetail: document.querySelector("#historyDetail"),
   historyDetailClose: document.querySelector("#historyDetailClose"),
   historyDetailTitle: document.querySelector("#historyDetailTitle"),
@@ -49,9 +43,6 @@ const elements = {
   taskDetailForm: document.querySelector("#taskDetailForm"),
   taskDetailEditor: document.querySelector("#taskDetailEditor"),
   taskDetailCancel: document.querySelector("#taskDetailCancel"),
-  taskActions: document.querySelector("#taskActions"),
-  taskActionEdit: document.querySelector("#taskActionEdit"),
-  taskActionDelete: document.querySelector("#taskActionDelete"),
   dayPlanner: document.querySelector("#dayPlanner"),
   dayPlannerClose: document.querySelector("#dayPlannerClose"),
   dayPlannerList: document.querySelector("#dayPlannerList"),
@@ -82,16 +73,13 @@ const elements = {
   taskCardTemplate: document.querySelector("#taskCardTemplate")
 };
 elements.sizeButtons = [...document.querySelectorAll("[data-square-size]")];
-elements.sizeHint = document.querySelector(".square-size-hint");
+elements.sizeHint = document.querySelector("#boardSizeHelp");
 
 init();
 
 function init() {
   ensureDay(state.selectedDate);
 
-  elements.onboardingClose.addEventListener("click", closeOnboarding);
-  elements.onboardingDismiss.addEventListener("click", closeOnboarding);
-  elements.helpButton.addEventListener("click", openOnboarding);
   elements.historyDetailClose.addEventListener("click", closeHistoryDetail);
   elements.taskDetailClose.addEventListener("click", closeTaskDetail);
   elements.taskDetailCancel.addEventListener("click", closeTaskDetail);
@@ -142,26 +130,14 @@ function init() {
     if (!document.hidden) syncCurrentDay();
   });
   window.setInterval(syncCurrentDay, 30000);
-  window.addEventListener("resize", () => closeTaskActions(false));
-  document.addEventListener("click", (event) => {
-    if (!elements.taskActions.contains(event.target) && !event.target.closest(".task-menu-button")) closeTaskActions(false);
-  });
-  elements.taskActionEdit.addEventListener("click", editTaskFromMenu);
-  elements.taskActionDelete.addEventListener("click", deleteTaskFromMenu);
-  elements.taskActions.addEventListener("keydown", handleTaskMenuKeydown);
+  setupInstall();
   registerServiceWorker();
-  if (!hasSeenOnboarding()) {
-    state.onboardingContext = "initial";
-    state.onboardingForcedOpen = true;
-  }
   render();
 }
 
 function render() {
-  closeTaskActions(false);
   const day = ensureDay(state.selectedDate);
   elements.grid.dataset.size = String(day.size);
-  renderOnboarding();
   renderViewState();
   renderBoardSize(day);
   renderGrid(day);
@@ -179,14 +155,6 @@ function render() {
       elements.taskEntry.focus();
     });
   }
-}
-
-function renderOnboarding() {
-  const isVisible = state.onboardingForcedOpen;
-  elements.onboarding.hidden = !isVisible;
-  elements.onboarding.classList.toggle("visible", isVisible);
-  elements.onboarding.setAttribute("aria-hidden", String(!isVisible));
-  elements.onboardingClose.textContent = state.onboardingContext === "initial" ? "START" : "GOT IT";
 }
 
 function renderViewState() {
@@ -225,8 +193,8 @@ function renderBoardSize(day) {
     button.title = occupied ? "Change the size when your square is empty" : `Choose ${Number(button.dataset.squareSize) ** 2} tasks`;
   });
   elements.sizeHint.textContent = occupied
-    ? "The size stays fixed while there are tasks on your board."
-    : "Choose four or nine spaces before adding tasks.";
+    ? "Change size when the square is empty. Completed tasks clear tomorrow."
+    : "2×2: 4 tasks · 3×3: 9 tasks. Choose before adding tasks.";
 }
 
 function resizeSquare(size) {
@@ -257,7 +225,7 @@ function renderGrid(day) {
     const checkbox = node.querySelector(".task-check");
     const checkmark = node.querySelector(".checkmark");
     const doneBadge = node.querySelector(".task-done-badge");
-    const menuButton = node.querySelector(".task-menu-button");
+    const deleteButton = node.querySelector(".task-delete-button");
     const completeButton = node.querySelector(".task-complete-button");
     const taskCopy = node.querySelector(".task-copy");
     const textDisplay = node.querySelector(".task-text-display");
@@ -300,11 +268,13 @@ function renderGrid(day) {
     checkbox.setAttribute("aria-label", hasText ? `Mark "${task.text}" as done` : `Task ${index + 1}: completed`);
     checkmark.setAttribute("for", checkbox.id);
 
-    menuButton.hidden = !hasText;
-    menuButton.setAttribute("aria-label", `Task actions: ${task.text}`);
-    menuButton.addEventListener("click", (event) => {
+    deleteButton.hidden = !hasText;
+    deleteButton.disabled = !hasText || task.done;
+    deleteButton.setAttribute("aria-label", `Delete task: ${task.text}`);
+    deleteButton.title = task.done ? "This space opens tomorrow" : "Delete task";
+    deleteButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      openTaskActions(index, menuButton);
+      deleteTask(index);
     });
     completeButton.hidden = !hasText;
     completeButton.disabled = !hasText;
@@ -376,7 +346,7 @@ function renderGrid(day) {
         && event.target !== checkbox
         && event.target !== checkmark
         && event.target !== textEditor
-        && event.target !== menuButton
+        && !deleteButton.contains(event.target)
         && event.target !== completeButton
       ) {
         openTaskDetail(task.text, taskCopy, index);
@@ -946,10 +916,6 @@ function handleTaskEntryKeydown(event) {
 }
 
 function handleGlobalKeydown(event) {
-  if (event.key === "Escape" && taskMenuSelection) {
-    closeTaskActions();
-    return;
-  }
   if (event.key === "Tab" && state.selectedTaskDetail) {
     const controls = [...elements.taskDetail.querySelectorAll("button, textarea")].filter((control) => !control.disabled);
     const first = controls[0];
@@ -964,11 +930,6 @@ function handleGlobalKeydown(event) {
     return;
   }
   if (event.key !== "Escape") {
-    return;
-  }
-
-  if (state.onboardingForcedOpen) {
-    closeOnboarding();
     return;
   }
 
@@ -1390,24 +1351,6 @@ function acceptTaskSuggestion(text) {
   renderTaskSuggestions(text);
 }
 
-function openOnboarding() {
-  state.onboardingContext = "manual";
-  state.onboardingForcedOpen = true;
-  renderOnboarding();
-  window.requestAnimationFrame(() => {
-    elements.onboardingDismiss.focus();
-  });
-}
-
-function closeOnboarding() {
-  state.onboardingForcedOpen = false;
-  markOnboardingSeen();
-  renderOnboarding();
-  window.requestAnimationFrame(() => {
-    elements.helpButton.focus();
-  });
-}
-
 function openHistoryDetail(date) {
   state.selectedHistoryDate = date;
   renderHistoryDetail();
@@ -1421,67 +1364,7 @@ function closeHistoryDetail() {
   renderHistoryDetail();
 }
 
-function openTaskActions(index, trigger) {
-  if (syncCurrentDay()) return;
-  if (taskMenuSelection?.index === index) {
-    closeTaskActions();
-    return;
-  }
-  closeTaskActions(false);
-  const task = ensureDay(state.selectedDate).cells[index];
-  if (!task?.text.trim()) return;
-  taskMenuSelection = { index, trigger };
-  trigger.setAttribute("aria-expanded", "true");
-  elements.taskActionDelete.disabled = task.done;
-  elements.taskActionDelete.title = task.done ? "This space opens tomorrow" : "Delete task";
-  elements.taskActions.hidden = false;
-  const rect = trigger.getBoundingClientRect();
-  const menu = elements.taskActions.getBoundingClientRect();
-  const left = Math.max(8, Math.min(rect.right - menu.width, window.innerWidth - menu.width - 8));
-  const top = rect.top >= menu.height + 12 ? rect.top - menu.height - 4 : Math.min(rect.bottom + 4, window.innerHeight - menu.height - 8);
-  elements.taskActions.style.left = `${left}px`;
-  elements.taskActions.style.top = `${Math.max(8, top)}px`;
-  elements.taskActionEdit.focus();
-}
-
-function closeTaskActions(restoreFocus = true) {
-  const previous = taskMenuSelection;
-  elements.taskActions.hidden = true;
-  taskMenuSelection = null;
-  previous?.trigger.setAttribute("aria-expanded", "false");
-  if (restoreFocus && previous?.trigger.isConnected) previous.trigger.focus();
-}
-
-function editTaskFromMenu() {
-  const selection = taskMenuSelection;
-  if (!selection) return;
-  const task = ensureDay(state.selectedDate).cells[selection.index];
-  closeTaskActions(false);
-  openTaskDetail(task.text, selection.trigger, selection.index);
-}
-
-function deleteTaskFromMenu() {
-  const index = taskMenuSelection?.index;
-  closeTaskActions(false);
-  if (Number.isInteger(index)) deleteTask(index);
-}
-
-function handleTaskMenuKeydown(event) {
-  const items = [...elements.taskActions.querySelectorAll("button")].filter((button) => !button.disabled);
-  const index = items.indexOf(document.activeElement);
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
-  }
-  if (event.key === "Home" || event.key === "End") {
-    event.preventDefault();
-    (event.key === "Home" ? items[0] : items.at(-1)).focus();
-  }
-  if (event.key === "Tab") closeTaskActions(false);
-}
-
 function openTaskDetail(text, trigger = null, index = -1) {
-  closeTaskActions(false);
   taskDetailTrigger = trigger;
   state.selectedTaskDetail = { text, index, date: state.selectedDate, id: ensureDay(state.selectedDate).cells[index]?.id };
   renderTaskDetail();
@@ -1496,7 +1379,7 @@ function closeTaskDetail() {
   if (taskDetailTrigger?.isConnected) {
     taskDetailTrigger.focus();
   } else if (Number.isInteger(index)) {
-    elements.grid.querySelector(`[data-cell-index="${index}"] .task-menu-button`)?.focus();
+    elements.grid.querySelector(`[data-cell-index="${index}"] .task-copy`)?.focus();
   }
   taskDetailTrigger = null;
 }
@@ -1524,7 +1407,7 @@ function saveTaskDetail(event) {
   } else {
     commitTaskText(draft.index, task.text, text);
   }
-  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-menu-button`)?.focus();
+  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-copy`)?.focus();
 }
 
 function closeDayPlanner() {
@@ -1962,22 +1845,6 @@ function loadTemplates() {
   }
 }
 
-function hasSeenOnboarding() {
-  try {
-    return localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
-  } catch {
-    return true;
-  }
-}
-
-function markOnboardingSeen() {
-  try {
-    localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
-  } catch {
-    // Ignore storage failures and keep the UI usable.
-  }
-}
-
 function saveDays() {
   pruneDays();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.days));
@@ -2111,3 +1978,22 @@ function registerServiceWorker() {
   window.addEventListener("load", register, { once: true });
 }
 
+
+function setupInstall() {
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installPrompt = event;
+    elements.installButton.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    elements.installButton.hidden = true;
+  });
+  elements.installButton.addEventListener("click", async () => {
+    const prompt = installPrompt;
+    if (!prompt) return;
+    installPrompt = null;
+    elements.installButton.hidden = true;
+    await prompt.prompt();
+  });
+}

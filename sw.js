@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-responsive-board";
+const CACHE_NAME = "square-cache-2026-12-07-quiet-pwa";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -22,15 +22,15 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    caches.keys().then(async (keys) => {
+      await Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("square-cache-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
-      )
-    )
+      );
+      await self.clients.claim();
+    })
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -51,7 +51,9 @@ self.addEventListener("fetch", (event) => {
       .then((response) => {
         if (response.ok) {
           const cloned = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, cloned));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, cloned)).catch(() => {})
+          );
         }
 
         return response;

@@ -2496,11 +2496,12 @@ button { touch-action: manipulation; }
   gap: 28px;
 }
 .topbar { margin: 0; }
-.topbar-row { grid-template-columns: minmax(0, 1fr) 44px; gap: 12px; align-items: center; }
+.topbar-row { grid-template-columns: minmax(0, 1fr) minmax(240px, 290px); gap: 36px; align-items: center; }
 .view-switch {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   width: min(400px, 100%);
+  justify-self: center;
   min-height: 44px;
   padding: 4px;
   border: 0;
@@ -2532,7 +2533,7 @@ button { touch-action: manipulation; }
   min-height: 0;
   gap: 24px 36px;
 }
-.mobile-progress-strip { display: block; grid-area: 1 / 2; padding: 18px 0 0; }
+.mobile-progress-strip { display: block; grid-area: 1 / 2; padding: 0; }
 .progress-copy-mobile { display: flex; flex-direction: column-reverse; gap: 8px; margin: 0; }
 .progress-meta { font-size: 13px; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .progress-summary { font-size: clamp(24px, 2.5vw, 32px); line-height: 1.15; font-weight: 600; letter-spacing: -0.035em; text-transform: none; }
@@ -2541,7 +2542,7 @@ button { touch-action: manipulation; }
   grid-area: 1 / 1 / span 2 / 2;
   container-type: size;
   display: grid;
-  place-items: center;
+  place-items: start center;
   min-width: 0;
   min-height: 0;
   padding: 0;
@@ -2685,14 +2686,15 @@ h2 { font-size: 18px; font-weight: 600; }
 @media (max-width: 760px) {
   .app-shell { width: min(560px, 100%); padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); gap: 16px; }
   .topbar { margin: 0; }
-  .view-switch { width: 100%; }
+  .topbar-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .view-switch { width: min(400px, 100%); }
   .view-tab { min-height: 36px; padding: 8px 6px; font-size: 13px; }
   .tasks-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; }
   .mobile-progress-strip { grid-area: 1 / 1; padding: 0 4px; }
   .progress-copy-mobile { gap: 4px; }
   .progress-summary { font-size: 24px; }
   .progress-meta { font-size: 12px; }
-  .panel-grid { grid-area: 2 / 1; }
+  .panel-grid { grid-area: 2 / 1; place-items: center; }
   .panel-composer { grid-area: 3 / 1; max-height: none; align-self: stretch; overflow: visible; }
   .task-form { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .composer { gap: 6px; }
@@ -2709,6 +2711,7 @@ h2 { font-size: 18px; font-weight: 600; }
 
 @media (min-width: 600px) and (max-height: 500px) {
   .app-shell { width: min(1040px, 100%); gap: 10px; padding-block: max(10px, env(safe-area-inset-top)); }
+  .topbar-row { grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; }
   .tasks-stack { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto minmax(0, 1fr); gap: 12px 24px; }
   .mobile-progress-strip { grid-area: 1 / 2; padding-top: 0; }
   .panel-grid { grid-area: 1 / 1 / span 2 / 2; }
@@ -2777,17 +2780,32 @@ h2 { font-size: 18px; font-weight: 600; }
   .task-complete-button { height: 32px; }
 }
 
-/* Keep the frequent action visible and group secondary actions in one menu. */
+/* Text opens the editor; the footer holds completion and immediate deletion. */
 .task-cell { padding-bottom: 44px; }
 .task-complete-button { left: 0; bottom: 0; width: 44px; height: 44px; font-size: 18px; }
-.task-menu-button { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; border: 0; border-radius: 0; padding: 0; background: transparent; color: #8b9487; font-size: 24px; line-height: 1; cursor: pointer; z-index: 3; }
-.task-menu-button:hover, .task-menu-button[aria-expanded="true"] { color: var(--ink); background: #25302708; }
-.task-actions-menu { position: fixed; width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 8px 28px #2530271a; z-index: 50; }
-.task-actions-menu button { display: block; width: 100%; min-height: 44px; border: 0; border-radius: 8px; padding: 10px 12px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; }
-.task-actions-menu button:hover, .task-actions-menu button:focus-visible { background: #eef3e9; }
-.task-actions-menu .task-action-delete { color: #a34236; }
-.task-actions-menu button:disabled { opacity: 0.4; cursor: default; background: transparent; }
-@container (max-width: 270px) {
-  .task-complete-button, .task-menu-button { width: 40px; height: 40px; }
+.task-delete-button { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 0; padding: 0; background: transparent; color: #8b9487; cursor: pointer; z-index: 3; }
+.task-delete-button:hover { color: #a34236; background: #a3423608; }
+.task-delete-button:disabled { opacity: 0.3; cursor: default; background: transparent; color: #8b9487; }
+.quiet-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; letter-spacing: 0; text-transform: none; }
+.progress-copy-mobile .quiet-hint { order: -1; max-width: 30ch; }
+.board-size-help { max-width: 34ch; margin-top: -6px; }
+.install-help { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.install-help summary { width: fit-content; cursor: pointer; }
+.install-help p { max-width: 56ch; margin: 10px 0; }
+.install-help .task-submit { margin-top: 4px; min-height: 44px; }
+@media (max-width: 760px) {
+  .mobile-progress-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .progress-copy-mobile .quiet-hint { max-width: 36ch; }
+  .board-size-help { grid-column: 1 / -1; max-width: none; margin-top: 0; font-size: 11px; }
 }
-
+@media (min-width: 600px) and (max-height: 500px) {
+  .mobile-progress-strip { display: flex; }
+  .panel-grid { place-items: start center; }
+}
+@media (max-height: 600px) and (max-width: 599px) {
+  .progress-copy-mobile { flex-direction: column-reverse; align-items: flex-start; gap: 3px; }
+  .quiet-hint { font-size: 11px; }
+}
+@container (max-width: 270px) {
+  .task-complete-button, .task-delete-button { width: 40px; height: 40px; }
+}
