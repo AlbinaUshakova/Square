@@ -32,7 +32,6 @@ const state = {
 
 const elements = {
   homeStart: document.querySelector("#homeStart"),
-  homeIntro: document.querySelector("#homeIntro"),
   homeProgress: document.querySelector("#homeProgress"),
   homePreview: document.querySelector("#homePreview"),
   homePreviewCaption: document.querySelector("#homePreviewCaption"),
@@ -223,8 +222,6 @@ function getHomePreview(day) {
 function renderHome(day) {
   const hasTasks = day.cells.some((task) => task.text.trim());
   const returning = getLaunchView(state.days, state.templates) === "tasks";
-  elements.homeIntro.textContent = "Complete a row, column, or diagonal to collect a line.";
-  elements.homeIntro.hidden = hasTasks;
   elements.homeStart.innerHTML = `${returning ? "Open square" : "Start"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
   elements.homePreview.closest(".home-preview").classList.toggle("is-existing", hasTasks);
   elements.homeProgress.hidden = !hasTasks;
