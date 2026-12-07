@@ -122,3 +122,13 @@ test("the open app switches days and carries its unfinished tasks forward", () =
   assert.equal(subject.read('ensureDay(state.selectedDate).cells[0].text'), "Keep going");
   assert.equal(subject.read('ensureDay(state.selectedDate).cells[1].text'), "");
 });
+
+test("a pending carryover from an older visit is recovered on the next visit", () => {
+  const subject = app({ "2026-12-01": {
+    cells: [task("Current task")],
+    carryoverPrompt: { sourceDate: "2026-11-30", tasks: [task("Still pending")] }
+  } });
+  const today = subject.read('ensureDay("2026-12-07")');
+  assert.deepEqual(today.cells.filter((item) => item.text).map((item) => item.text), ["Current task", "Still pending"]);
+  assert.equal(today.carryoverPrompt, null);
+});

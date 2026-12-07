@@ -202,7 +202,7 @@ function renderGrid(day) {
     const checkmark = node.querySelector(".checkmark");
     const doneBadge = node.querySelector(".task-done-badge");
     const removeButton = node.querySelector(".task-remove-button");
-    const expandButton = node.querySelector(".task-expand-button");
+    const editButton = node.querySelector(".task-edit-button");
     const taskCopy = node.querySelector(".task-copy");
     const textDisplay = node.querySelector(".task-text-display");
     const textEditor = node.querySelector(".task-text-editor");
@@ -248,11 +248,11 @@ function renderGrid(day) {
     removeButton.dataset.cellIndex = String(index);
     removeButton.setAttribute("aria-label", hasText ? `Remove task: ${task.text}` : "Remove task");
     removeButton.title = task.done ? "This space opens tomorrow" : "Remove task";
-    expandButton.hidden = !hasText;
-    expandButton.setAttribute("aria-label", `Edit task: ${task.text}`);
-    expandButton.addEventListener("click", (event) => {
+    editButton.hidden = !hasText;
+    editButton.setAttribute("aria-label", `Edit task: ${task.text}`);
+    editButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      openTaskDetail(task.text, expandButton, index);
+      openTaskDetail(task.text, editButton, index);
     });
     taskCopy.tabIndex = hasText ? 0 : -1;
     taskCopy.setAttribute("role", "button");
@@ -322,7 +322,7 @@ function renderGrid(day) {
         && event.target !== checkbox
         && event.target !== checkmark
         && event.target !== textEditor
-        && event.target !== expandButton
+        && event.target !== editButton
       ) {
         toggleTaskDone(index, !task.done);
       }
@@ -350,7 +350,7 @@ function scheduleTaskTextLayout() {
   taskLayoutFrame = window.requestAnimationFrame(() => {
     elements.grid.querySelectorAll(".task-cell:not(.is-empty)").forEach((cell) => {
       const text = cell.querySelector(".task-text-display");
-      const expand = cell.querySelector(".task-expand-button");
+      const expand = cell.querySelector(".task-edit-button");
       if (text.hidden || !text.clientHeight || !text.clientWidth) return;
       text.style.removeProperty("--task-font-size");
       let size = parseFloat(window.getComputedStyle(text).fontSize);
@@ -912,6 +912,19 @@ function handleTaskEntryKeydown(event) {
 }
 
 function handleGlobalKeydown(event) {
+  if (event.key === "Tab" && state.selectedTaskDetail) {
+    const controls = [...elements.taskDetail.querySelectorAll("button, textarea")].filter((control) => !control.disabled);
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+    return;
+  }
   if (event.key !== "Escape") {
     return;
   }
@@ -1468,9 +1481,14 @@ function openTaskDetail(text, trigger = null, index = -1) {
 }
 
 function closeTaskDetail() {
+  const index = state.selectedTaskDetail?.index;
   state.selectedTaskDetail = null;
   renderTaskDetail();
-  if (taskDetailTrigger?.isConnected) taskDetailTrigger.focus();
+  if (taskDetailTrigger?.isConnected) {
+    taskDetailTrigger.focus();
+  } else if (Number.isInteger(index)) {
+    elements.grid.querySelector(`[data-cell-index="${index}"] .task-edit-button`)?.focus();
+  }
   taskDetailTrigger = null;
 }
 
@@ -1497,7 +1515,7 @@ function saveTaskDetail(event) {
   } else {
     commitTaskText(draft.index, task.text, text);
   }
-  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-expand-button`)?.focus();
+  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-edit-button`)?.focus();
 }
 
 function closeDayPlanner() {
@@ -1619,8 +1637,16 @@ function createDefaultDay(date) {
 function buildPersistentCells(date) {
   const previousDate = Object.keys(state.days).filter((key) => key < date).sort().at(-1);
   const previousDay = state.days[previousDate];
-  return normalizeTasks(previousDay?.cells || previousDay?.tasks, GRID_CELLS)
+  const cells = normalizeTasks(previousDay?.cells || previousDay?.tasks, GRID_CELLS)
     .map((task) => task.text.trim() && !task.done ? { ...task } : emptyTask());
+  // An older installation may still have unfinished tasks in its carryover dialog.
+  for (const task of normalizeCarryoverPrompt(previousDay?.carryoverPrompt)?.tasks || []) {
+    if (cells.some((cell) => cell.text.trim().toLowerCase() === task.text.trim().toLowerCase())) continue;
+    const index = cells.findIndex((cell) => !cell.text.trim());
+    if (index === -1) break;
+    cells[index] = { ...task, done: false };
+  }
+  return cells;
 }
 
 function normalizeDayData(day) {
@@ -1829,7 +1855,7 @@ function triggerLineClearFeedback(indexes, gainedCount, wonNow) {
   }, prefersReducedMotion() ? 160 : 420);
 
   const title = `${formatCountLabel(gainedCount, "line", "lines")} completed`;
-  const detail = `${getLinesClearedCount(ensureDay(state.selectedDate))} lines today`;
+  const detail = `${formatCountLabel(getLinesClearedCount(ensureDay(state.selectedDate)), "line", "lines")} today`;
 
   showToast(title, detail);
 }

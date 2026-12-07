@@ -2491,6 +2491,8 @@ button { touch-action: manipulation; }
   padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
   gap: 28px;
 }
 .topbar { margin: 0; }
@@ -2603,7 +2605,7 @@ button { touch-action: manipulation; }
 .task-check:checked + .checkmark::before { background: var(--accent); border-color: var(--accent); }
 .task-check:checked + .checkmark::after { font-size: 10px; }
 .task-done-badge { display: none; }
-.task-remove-button, .task-expand-button {
+.task-remove-button, .task-edit-button {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -2620,9 +2622,9 @@ button { touch-action: manipulation; }
   cursor: pointer;
   z-index: 3;
 }
-.task-expand-button { right: 44px; width: 44px; font-size: 19px; }
+.task-edit-button { right: 44px; width: 44px; font-size: 19px; }
 .task-remove-button::before { display: none; }
-.task-remove-button:hover, .task-expand-button:hover { color: var(--ink); background: #25302708; }
+.task-remove-button:hover, .task-edit-button:hover { color: var(--ink); background: #25302708; }
 .task-cell.is-done .task-remove-button { visibility: hidden; pointer-events: none; }
 .grid-empty-state { padding: 24px; gap: 10px; }
 .grid-empty-state strong { max-width: 19ch; margin: 0 auto; font-size: clamp(16px, 4.3cqw, 27px); line-height: 1.2; font-weight: 550; text-transform: none; letter-spacing: -0.025em; }
@@ -2720,6 +2722,6 @@ h2 { font-size: 18px; font-weight: 600; }
   .progress-meta { font-size: 11px; }
   .task-open-cells { display: none; }
   .task-cell { padding-bottom: 32px; }
-  .checkmark, .task-remove-button, .task-expand-button { height: 32px; }
+  .checkmark, .task-remove-button, .task-edit-button { height: 32px; }
 }
 
