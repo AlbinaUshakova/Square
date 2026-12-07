@@ -26,7 +26,6 @@ const state = {
   newTaskTimer: 0,
   toast: null,
   toastTimer: 0,
-  pendingUndoTask: null,
   shouldFocusTaskEntry: false,
   editingTemplateId: "",
   templateConfirmRemoveId: "",
@@ -372,7 +371,6 @@ function syncCurrentDay() {
   state.selectedDate = date;
   state.editingTaskIndex = -1;
   state.movingTaskIndex = -1;
-  state.pendingUndoTask = null;
   state.selectedTaskDetail = null;
   state.lineClearPulse = [];
   state.newTaskPulse = [];
@@ -880,13 +878,13 @@ function handleTemplateSubmit(event) {
   renderTemplates();
 }
 
-function handleTaskEntryInput() {
-  const typedQuery = getTypedTaskQuery().trim();
+function handleTaskEntryInput(event) {
+  const typedQuery = getTypedTaskQuery();
   const topMatch = getTopTemplateMatch(typedQuery);
 
   if (
-    shouldInlineAutocompleteTaskEntry() &&
-    typedQuery &&
+    shouldInlineAutocompleteTaskEntry(event) &&
+    typedQuery.trim() &&
     topMatch &&
     topMatch.text.length > typedQuery.length
   ) {
@@ -905,7 +903,7 @@ function handleTaskEntryKeydown(event) {
     return;
   }
 
-  if (event.key === "Tab" && topMatch.text.length > typedQuery.length) {
+  if (event.key === "Tab" && !event.shiftKey && topMatch.text.length > typedQuery.length) {
     event.preventDefault();
     acceptTaskSuggestion(topMatch.text);
   }
@@ -1135,66 +1133,12 @@ function deleteTask(index) {
     refreshDayMetrics(day);
   });
 
-  state.pendingUndoTask = {
-    date: state.selectedDate,
-    index,
-    task: { ...previous }
-  };
-
-  queueTaskEntryFocus();
-  showToast("TASK REMOVED", "", {
-    actionLabel: "UNDO",
-    duration: 5000,
-    onAction: undoDeletedTask
-  });
-  render();
-}
-
-function undoDeletedTask() {
-  const pending = state.pendingUndoTask;
-
-  if (!pending) {
-    return;
-  }
-
-  let restored = false;
-
-  updateDay(pending.date, (day) => {
-    const cells = normalizeTasks(day.cells, GRID_CELLS);
-    const targetIsFree = !cells[pending.index]?.text?.trim();
-
-    if (targetIsFree) {
-      cells[pending.index] = { ...pending.task };
-      restored = true;
-    } else {
-      const openIndexes = getOpenCellIndexes(cells);
-
-      if (openIndexes.length) {
-        const randomIndex = openIndexes[Math.floor(Math.random() * openIndexes.length)];
-        cells[randomIndex] = { ...pending.task };
-        restored = true;
-      }
-    }
-
-    if (restored) {
-      day.cells = cells;
-      refreshDayMetrics(day);
-    }
-  });
-
-  state.pendingUndoTask = null;
-
-  if (!restored) {
-    showToast("SQUARE IS FULL.", "TASK COULD NOT BE RESTORED.");
-    render();
-    return;
-  }
-
   state.toast = null;
   if (state.toastTimer) {
     window.clearTimeout(state.toastTimer);
     state.toastTimer = 0;
   }
+  queueTaskEntryFocus();
   render();
 }
 
@@ -1425,8 +1369,13 @@ function getTopTemplateMatch(query) {
   return getTemplateMatches(query.toLowerCase())[0] || null;
 }
 
-function shouldInlineAutocompleteTaskEntry() {
-  return !state.isTaskEntryComposing && !prefersTouchPrimaryInput();
+function shouldInlineAutocompleteTaskEntry(event) {
+  const entry = elements.taskEntry;
+  return event?.inputType === "insertText"
+    && !state.isTaskEntryComposing
+    && !prefersTouchPrimaryInput()
+    && entry.selectionStart === entry.value.length
+    && entry.selectionEnd === entry.value.length;
 }
 
 function prefersTouchPrimaryInput() {
@@ -1877,10 +1826,6 @@ function triggerNewTaskFeedback(index) {
 function showToast(title, detail = "", options = {}) {
   const { actionLabel = "", onAction = null, duration = prefersReducedMotion() ? 900 : 1800 } = options;
 
-  if (state.pendingUndoTask && title !== "TASK REMOVED") {
-    return;
-  }
-
   state.toast = { title, detail, actionLabel, onAction };
 
   if (state.toastTimer) {
@@ -1889,7 +1834,6 @@ function showToast(title, detail = "", options = {}) {
 
   state.toastTimer = window.setTimeout(() => {
     state.toast = null;
-    state.pendingUndoTask = null;
     state.toastTimer = 0;
     renderToast();
   }, duration);

@@ -15,6 +15,8 @@ function app(savedDays = {}) {
   const values = new Map([["day-grid-v1", JSON.stringify(savedDays)]]);
   const node = () => ({
     value: "", disabled: false, hidden: false, innerHTML: "", textContent: "",
+    selectionStart: 0, selectionEnd: 0,
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
     querySelector: node, querySelectorAll: () => [], focus() {},
     classList: { add() {}, remove() {}, toggle() {} },
     setCustomValidity() {}, reportValidity() {}, setAttribute() {}
@@ -26,7 +28,7 @@ function app(savedDays = {}) {
     window: { setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, matchMedia: () => ({ matches: true }) }
   });
   vm.runInContext(source.replace("\ninit();\n", "\n"), context);
-  vm.runInContext("render = () => {}; showToast = () => {}; triggerNewTaskFeedback = () => {};", context);
+  vm.runInContext("render = () => {}; showToast = () => {}; triggerNewTaskFeedback = () => {}; renderTaskSuggestions = () => {};", context);
   return {
     run: (expression) => vm.runInContext(expression, context),
     read: (expression) => JSON.parse(JSON.stringify(vm.runInContext(expression, context))),
@@ -131,4 +133,54 @@ test("a pending carryover from an older visit is recovered on the next visit", (
   const today = subject.read('ensureDay("2026-12-07")');
   assert.deepEqual(today.cells.filter((item) => item.text).map((item) => item.text), ["Current task", "Still pending"]);
   assert.equal(today.carryoverPrompt, null);
+});
+
+function desktopEntry(value, caret = value.length) {
+  const subject = app();
+  subject.run(`
+    window.matchMedia = () => ({ matches: false });
+    state.templates = [{ id: "read", text: "Read 10 pages" }];
+    elements.taskEntry.value = ${JSON.stringify(value)};
+    elements.taskEntry.setSelectionRange(${caret}, ${caret});
+  `);
+  return subject;
+}
+
+for (const inputType of ["deleteContentBackward", "deleteContentForward"]) {
+  test(`${inputType} keeps the edited library text instead of restoring it`, () => {
+    const subject = desktopEntry("Read 10 page");
+    subject.run(`handleTaskEntryInput({ inputType: "${inputType}" });`);
+    assert.equal(subject.read("elements.taskEntry.value"), "Read 10 page");
+    assert.equal(subject.read("elements.taskEntry.selectionStart"), 12);
+  });
+}
+
+test("editing inside a matching task preserves the rest of the user's text", () => {
+  const subject = desktopEntry("Read pages", 5);
+  subject.run('handleTaskEntryInput({ inputType: "insertText" });');
+  assert.equal(subject.read("elements.taskEntry.value"), "Read pages");
+  assert.equal(subject.read("elements.taskEntry.selectionStart"), 5);
+});
+
+test("pasting a library prefix does not replace the pasted text", () => {
+  const subject = desktopEntry("Read 10");
+  subject.run('handleTaskEntryInput({ inputType: "insertFromPaste" });');
+  assert.equal(subject.read("elements.taskEntry.value"), "Read 10");
+});
+
+test("typing at the end still offers inline completion with the correct selection", () => {
+  const subject = desktopEntry("Read ");
+  subject.run('handleTaskEntryInput({ inputType: "insertText" });');
+  assert.equal(subject.read("elements.taskEntry.value"), "Read 10 pages");
+  assert.equal(subject.read("elements.taskEntry.selectionStart"), 5);
+  assert.equal(subject.read("elements.taskEntry.selectionEnd"), 13);
+});
+
+test("deleting a task removes it immediately without a recovery prompt", () => {
+  const subject = app({ "2026-12-07": board([task("Read 10 pages")]) });
+  subject.run('state.toast = { title: "Added to square" }; state.toastTimer = 1; deleteTask(0);');
+  assert.equal(subject.read('ensureDay("2026-12-07").cells[0].text'), "");
+  assert.equal(subject.read('loadDays()["2026-12-07"].cells[0].text'), "");
+  assert.equal(subject.read("state.toast"), null);
+  assert.equal(subject.read("state.toastTimer"), 0);
 });
