@@ -3086,3 +3086,9 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
 .home-preview::before { left: -10px; top: -10px; border-width: 1px 0 0 1px; }
 .home-preview::after { right: -10px; bottom: 28px; border-width: 0 1px 1px 0; }
 .home-preview-grid, .task-grid { border-radius: 14px; }
+
+/* Cell boundaries stay visible on white, highlighted, and completed surfaces. */
+:root { --grid-line: #afbea3; }
+.task-grid, .home-preview-grid, .history-board { border-color: var(--grid-line); }
+.task-cell::before, .task-cell::after { background: var(--grid-line); opacity: 1; z-index: 2; }
+.home-preview-cell, .history-board .history-board-cell, .history-board[data-size="2"] .history-board-cell { border-color: var(--grid-line); }
