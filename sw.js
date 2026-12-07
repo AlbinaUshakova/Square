@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-progress-formula-icon";
+const CACHE_NAME = "square-cache-2026-12-07-progress-formula-layout";
 const APP_ASSETS = [
   "./",
   "./index.html",
