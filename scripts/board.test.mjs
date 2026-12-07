@@ -185,47 +185,36 @@ test("deleting a task removes it immediately without a recovery prompt", () => {
   assert.equal(subject.read("state.toastTimer"), 0);
 });
 
-test("an empty square can switch to four cells and remember the choice", () => {
-  const subject = app();
-  assert.equal(subject.run("resizeSquare(2)"), true);
-  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 4);
-  assert.equal(subject.read("loadBoardSize()"), 2);
-  assert.equal(subject.read('ensureDay("2026-12-08").size'), 2);
-});
-
-test("four tasks fill the small square, create six lines, and open four spaces tomorrow", () => {
+test("new squares always have nine cells, ignoring a legacy size preference", () => {
   const subject = app({}, 2);
-  subject.run('for (let i = 0; i < 4; i++) addTaskToRandomCell(`Small task ${i}`);');
-  subject.run('for (let i = 0; i < 4; i++) toggleTaskDone(i, true);');
-  subject.run('addTaskToRandomCell("Fifth task"); deleteTask(0);');
-  const today = subject.read('ensureDay("2026-12-07")');
-  assert.equal(today.cells.length, 4);
-  assert.equal(today.completedTotal, 4);
-  assert.equal(today.linesClearedTotal, 6);
-  assert.equal(subject.read('countOpenSlots(ensureDay("2026-12-07"))'), 0);
-  subject.nextDay();
-  assert.equal(subject.read('countOpenSlots(ensureDay("2026-12-08"))'), 4);
-  assert.equal(subject.read('ensureDay("2026-12-08").linesClearedTotal'), 0);
+  assert.equal(subject.read('ensureDay("2026-12-07").size'), 3);
+  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 9);
+  assert.equal(subject.read('ensureDay("2026-12-08").cells.length'), 9);
 });
 
-test("changing size cannot discard tasks from a populated square", () => {
-  const subject = app({ "2026-12-07": board([task("Keep this task")]) });
-  assert.equal(subject.run("resizeSquare(2)"), false);
+test("a live four-cell square expands without losing identities, text, or completion", () => {
+  const subject = app({ "2026-12-07": { ...board([task("Read"), task("Run", true), task("Write"), task("Call", true)]), size: 2 } }, 2);
   const today = subject.read('ensureDay("2026-12-07")');
   assert.equal(today.size, 3);
-  assert.equal(today.cells[0].text, "Keep this task");
+  assert.equal(today.cells.length, 9);
+  assert.deepEqual([0, 1, 3, 4].map((i) => today.cells[i].text), ["Read", "Run", "Write", "Call"]);
+  assert.deepEqual([0, 1, 3, 4].map((i) => today.cells[i].done), [false, true, false, true]);
+  assert.deepEqual([0, 1, 3, 4].map((i) => today.cells[i].id), ["Read", "Run", "Write", "Call"]);
+  assert.equal(subject.read('loadDays()["2026-12-07"].size'), 3);
 });
 
-test("four-cell carryover and nine-cell history keep their own line definitions", () => {
+test("legacy four-cell history keeps its scores while carryover uses nine cells", () => {
   const subject = app({
-    "2026-12-05": board(Array.from({ length: 9 }, (_, i) => task(`Old ${i}`, true))),
-    "2026-12-06": { ...board([task("Read"), task("Run", true)]), size: 2 }
+    "2026-12-05": { ...board(Array.from({ length: 4 }, (_, i) => task(`Old ${i}`, true))), size: 2 },
+    "2026-12-06": { ...board([task("Read"), task("Run", true), task("Write")]), size: 2 }
   }, 2);
   const today = subject.read('ensureDay("2026-12-07")');
-  assert.equal(today.cells.length, 4);
+  assert.equal(today.cells.length, 9);
   assert.equal(today.cells[0].text, "Read");
   assert.equal(today.cells[1].text, "");
-  assert.equal(subject.read('ensureHistoricalDay("2026-12-05").linesClearedTotal'), 8);
+  assert.equal(today.cells[3].text, "Write");
+  assert.equal(subject.read('ensureHistoricalDay("2026-12-05").size'), 2);
+  assert.equal(subject.read('ensureHistoricalDay("2026-12-05").linesClearedTotal'), 6);
 });
 
 test("deleting a library entry is saved immediately and leaves placed tasks intact", () => {
@@ -266,18 +255,6 @@ test("the closest available line is selected before a distant one", () => {
   assert.ok(progress.next.indexes.includes(6));
 });
 
-test("the small square's six-line collection updates when completion is undone", () => {
-  const subject = app({ "2026-12-07": { ...board(Array.from({ length: 4 }, (_, i) => task(`Small ${i}`, true))), size: 2 } }, 2);
-  const progress = subject.read('getLineProgress(ensureDay("2026-12-07"))');
-  assert.equal(progress.lines.length, 6);
-  assert.equal(progress.collected, 6);
-  assert.equal(progress.next, null);
-  subject.run('toggleTaskDone(0, false);');
-  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).collected'), 3);
-  assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).recommendation.weight'), 3);
-});
-
-
 test("new users launch into Home while existing tasks and library users go straight to Square", () => {
   const fresh = app();
   assert.equal(fresh.read("getLaunchView(state.days, state.templates)"), "home");
@@ -286,13 +263,12 @@ test("new users launch into Home while existing tasks and library users go strai
   assert.equal(fresh.read('getLaunchView({}, [{ id: "a", text: "Read" }])'), "tasks");
 });
 
-test("starting an empty square remembers the chosen size and skips Home on the next launch", () => {
-  const subject = app();
-  subject.run('state.currentView = "home"; resizeSquare(2); startSquare();');
+test("starting a nine-cell square skips Home on the next launch", () => {
+  const subject = app({}, 2);
+  subject.run('state.currentView = "home"; startSquare();');
   assert.equal(subject.read("state.currentView"), "tasks");
-  assert.equal(subject.read("loadBoardSize()"), 2);
   assert.equal(subject.read("getLaunchView(state.days, state.templates)"), "tasks");
-  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 4);
+  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 9);
 });
 
 test("Home and app sections have direct links that preserve saved tasks", () => {
@@ -304,13 +280,12 @@ test("Home and app sections have direct links that preserve saved tasks", () => 
   assert.equal(subject.read('ensureDay("2026-12-07").cells[0].text'), "Keep my task");
 });
 
-test("the welcome example shows a line without inserting demo tasks into the real square", () => {
-  for (const size of [2, 3]) {
-    const subject = app({}, size);
-    const preview = subject.read('getHomePreview(ensureDay("2026-12-07"))');
-    assert.equal(preview.isExample, true);
-    assert.equal(preview.tasks.filter((item) => item.done).length, size);
-    assert.equal(subject.read('ensureDay("2026-12-07").cells.filter((item) => item.text).length'), 0);
-    assert.equal(subject.read('getLinesClearedCount(ensureDay("2026-12-07"))'), 0);
-  }
+test("the nine-cell welcome example never inserts demo tasks into the real square", () => {
+  const subject = app({}, 2);
+  const preview = subject.read('getHomePreview(ensureDay("2026-12-07"))');
+  assert.equal(preview.isExample, true);
+  assert.equal(preview.tasks.length, 9);
+  assert.equal(preview.tasks.filter((item) => item.done).length, 3);
+  assert.equal(subject.read('ensureDay("2026-12-07").cells.filter((item) => item.text).length'), 0);
+  assert.equal(subject.read('getLinesClearedCount(ensureDay("2026-12-07"))'), 0);
 });

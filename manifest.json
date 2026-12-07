@@ -1,7 +1,7 @@
 {
   "name": "Square",
   "short_name": "Square",
-  "description": "A quiet square for four or nine tasks. Keep unfinished tasks and complete lines each day.",
+  "description": "A quiet square for nine tasks. Keep unfinished tasks and complete lines each day.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

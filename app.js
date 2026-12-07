@@ -1,6 +1,5 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
-const BOARD_SIZE_KEY = "day-grid-size-v1";
 const STARTED_KEY = "square-started-v1";
 const VIEW_HASHES = { home: "#home", tasks: "#square", stats: "#stats", templates: "#library" };
 const HISTORY_RETENTION_DAYS = 21;
@@ -27,7 +26,6 @@ const state = {
   toastTimer: 0,
   shouldFocusTaskEntry: false,
   editingTemplateId: "",
-  preferredSize: loadBoardSize(),
   days: loadDays(),
   templates: loadTemplates()
 };
@@ -35,9 +33,6 @@ const state = {
 const elements = {
   homeStart: document.querySelector("#homeStart"),
   homeIntro: document.querySelector("#homeIntro"),
-  homeSizeTitle: document.querySelector("#homeSizeTitle"),
-  homeSizeOptions: document.querySelector("#homeSizeOptions"),
-  homeCurrentSize: document.querySelector("#homeCurrentSize"),
   homeProgress: document.querySelector("#homeProgress"),
   homePreview: document.querySelector("#homePreview"),
   homePreviewCaption: document.querySelector("#homePreviewCaption"),
@@ -62,8 +57,6 @@ const elements = {
   lineCollection: document.querySelector("#lineCollection"),
   lineHelp: document.querySelector("#lineHelp"),
   nextLineTask: document.querySelector("#nextLineTask"),
-  boardOptions: document.querySelector("#boardOptions"),
-  boardSizeLabel: document.querySelector("#boardSizeLabel"),
   progressMeta: document.querySelector("#progressMeta"),
   progressSummary: document.querySelector("#progressSummary"),
   progressDetail: document.querySelector("#progressDetail"),
@@ -87,8 +80,6 @@ const elements = {
   toast: document.querySelector("#toast"),
   taskCardTemplate: document.querySelector("#taskCardTemplate")
 };
-elements.sizeButtons = [...document.querySelectorAll("[data-square-size]")];
-elements.sizeHint = document.querySelector("#boardSizeHelp");
 
 init();
 
@@ -132,9 +123,6 @@ function init() {
   });
   elements.taskEntry.addEventListener("keydown", handleTaskEntryKeydown);
   elements.templateForm.addEventListener("submit", handleTemplateSubmit);
-  elements.sizeButtons.forEach((button) => {
-    button.addEventListener("click", () => resizeSquare(Number(button.dataset.squareSize)));
-  });
   elements.viewTabs.forEach((button) => {
     button.addEventListener("click", () => {
       navigateToView(button.dataset.view);
@@ -150,9 +138,6 @@ function init() {
       navigateToView(elements.viewTabs[next].dataset.view);
       elements.viewTabs[next].focus();
     });
-  });
-  document.addEventListener("click", (event) => {
-    if (!elements.boardOptions.contains(event.target)) elements.boardOptions.open = false;
   });
   document.addEventListener("keydown", handleGlobalKeydown);
   window.addEventListener("hashchange", () => {
@@ -173,7 +158,6 @@ function render() {
   const day = ensureDay(state.selectedDate);
   elements.grid.dataset.size = String(day.size);
   renderViewState();
-  renderBoardSize(day);
   renderHome(day);
   renderGrid(day);
   renderComposer(day);
@@ -241,11 +225,6 @@ function renderHome(day) {
   const returning = getLaunchView(state.days, state.templates) === "tasks";
   elements.homeIntro.textContent = "Complete a row, column, or diagonal to collect a line.";
   elements.homeIntro.hidden = hasTasks;
-  elements.homeSizeTitle.hidden = hasTasks;
-  elements.homeSizeTitle.textContent = hasTasks ? "Your square" : "Choose your square";
-  elements.homeSizeOptions.hidden = hasTasks;
-  elements.homeCurrentSize.hidden = !hasTasks;
-  elements.homeCurrentSize.textContent = `${day.size}×${day.size} · ${getDayCellCount(day)} tasks`;
   elements.homeStart.innerHTML = `${returning ? "Open square" : "Start"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
   elements.homePreview.closest(".home-preview").classList.toggle("is-existing", hasTasks);
   elements.homeProgress.hidden = !hasTasks;
@@ -292,45 +271,6 @@ function getDaySize(day) {
 
 function getDayCellCount(day) {
   return getDaySize(day) ** 2;
-}
-
-function loadBoardSize() {
-  try {
-    return Number(localStorage.getItem(BOARD_SIZE_KEY)) === 2 ? 2 : GRID_SIZE;
-  } catch {
-    return GRID_SIZE;
-  }
-}
-
-function renderBoardSize(day) {
-  elements.boardSizeLabel.textContent = `${day.size}×${day.size}`;
-  const occupied = day.cells.some((task) => task.text.trim());
-  elements.sizeButtons.forEach((button) => {
-    button.setAttribute("aria-pressed", String(Number(button.dataset.squareSize) === day.size));
-    button.disabled = occupied;
-    button.title = occupied ? "Change the size when your square is empty" : `Choose ${Number(button.dataset.squareSize) ** 2} tasks`;
-  });
-  elements.sizeHint.textContent = occupied
-    ? "Change size when the square is empty. Completed tasks clear tomorrow."
-    : "2×2: 4 tasks · 3×3: 9 tasks. Choose before adding tasks.";
-}
-
-function resizeSquare(size) {
-  syncCurrentDay();
-  if (size !== 2 && size !== 3) return false;
-  const day = ensureDay(state.selectedDate);
-  if (day.cells.some((task) => task.text.trim())) return false;
-  elements.boardOptions.open = false;
-  state.preferredSize = size;
-  localStorage.setItem(BOARD_SIZE_KEY, String(size));
-  updateDay(state.selectedDate, (draft) => {
-    draft.size = size;
-    draft.cells = buildTasks(size ** 2);
-    draft.createdTotal = 0;
-    refreshDayMetrics(draft);
-  });
-  render();
-  return true;
 }
 
 function renderGrid(day) {
@@ -1074,11 +1014,6 @@ function handleGlobalKeydown(event) {
     closeTaskDetail();
     return;
   }
-  if (elements.boardOptions.open) {
-    elements.boardOptions.open = false;
-    elements.boardOptions.querySelector("summary").focus();
-    return;
-  }
 
   if (!elements.dayPlanner.hidden) {
     closeDayPlanner();
@@ -1616,6 +1551,13 @@ function ensureDay(date) {
   }
 
   const day = normalizeDayData(state.days[date]);
+  if (date === todayISO() && day.size === 2) {
+    day.cells = expandLegacySquare(day.cells);
+    day.size = GRID_SIZE;
+    refreshDayMetrics(day);
+    state.days[date] = day;
+    saveDays();
+  }
   if (date === todayISO() && day.boardVersion < 2) {
     const pending = day.carryoverPrompt?.tasks || (
       day.createdTotal === 0 && day.cells.every((task) => !task.text.trim())
@@ -1647,16 +1589,10 @@ function ensureHistoricalDay(date) {
 }
 
 function createDefaultDay(date) {
-  const previous = buildPersistentCells(date);
-  const remaining = previous.filter((task) => task.text.trim());
-  const size = remaining.length > state.preferredSize ** 2 ? 3 : state.preferredSize;
-  const cells = previous.length === size ** 2
-    ? previous
-    : [...remaining, ...buildTasks(size ** 2)].slice(0, size ** 2);
   return normalizeDayData({
     boardVersion: 2,
-    size,
-    cells,
+    size: GRID_SIZE,
+    cells: buildPersistentCells(date),
     createdTotal: 0,
     completedTotal: 0,
     linesClearedTotal: 0,
@@ -1673,8 +1609,9 @@ function createDefaultDay(date) {
 function buildPersistentCells(date) {
   const previousDate = Object.keys(state.days).filter((key) => key < date).sort().at(-1);
   const previousDay = state.days[previousDate];
-  const cells = normalizeTasks(previousDay?.cells || previousDay?.tasks, getDayCellCount(previousDay))
+  const previousCells = normalizeTasks(previousDay?.cells || previousDay?.tasks, getDayCellCount(previousDay))
     .map((task) => task.text.trim() && !task.done ? { ...task } : emptyTask());
+  const cells = getDaySize(previousDay) === 2 ? expandLegacySquare(previousCells) : previousCells;
   // An older installation may still have unfinished tasks in its carryover dialog.
   for (const task of normalizeCarryoverPrompt(previousDay?.carryoverPrompt)?.tasks || []) {
     if (cells.some((cell) => cell.text.trim().toLowerCase() === task.text.trim().toLowerCase())) continue;
@@ -1683,6 +1620,15 @@ function buildPersistentCells(date) {
     cells[index] = { ...task, done: false };
   }
   return cells;
+}
+
+function expandLegacySquare(tasks) {
+  const expanded = buildTasks(GRID_CELLS);
+  normalizeTasks(tasks, 4).forEach((task, index) => {
+    const nextIndex = Math.floor(index / 2) * GRID_SIZE + index % 2;
+    expanded[nextIndex] = { ...task };
+  });
+  return expanded;
 }
 
 function normalizeDayData(day) {
