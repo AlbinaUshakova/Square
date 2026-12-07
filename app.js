@@ -412,13 +412,6 @@ function scheduleTaskTextLayout() {
       const text = cell.querySelector(".task-text-display");
       const expand = cell.querySelector(".task-edit-button");
       if (text.hidden || !text.clientHeight || !text.clientWidth) return;
-      text.style.removeProperty("--task-font-size");
-      let size = parseFloat(window.getComputedStyle(text).fontSize);
-      // Fill the cell before shrinking, and keep long tasks readable at 12px.
-      while ((text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1) && size > 12) {
-        size = Math.max(12, size - 0.5);
-        text.style.setProperty("--task-font-size", `${size}px`);
-      }
       const overflows = text.scrollHeight > text.clientHeight + 1;
       expand.title = overflows ? "Read or edit the full task" : "Edit task";
       cell.classList.toggle("has-overflow", overflows);
