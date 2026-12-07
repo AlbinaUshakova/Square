@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-nine-responsive";
+const CACHE_NAME = "square-cache-2026-12-07-nine-compact-start";
 const APP_ASSETS = [
   "./",
   "./index.html",

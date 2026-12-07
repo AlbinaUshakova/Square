@@ -2949,7 +2949,7 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
 .home-copy h1 { max-width: none; margin: 0; color: #293d2e; font-size: clamp(36px, 4.7vw, 64px); font-weight: 550; line-height: 1.04; letter-spacing: -0.055em; text-transform: none; }
 .home-intro { max-width: 38ch; margin: 20px 0 28px; color: var(--muted); font-size: 16px; line-height: 1.6; }
 .home-setup { width: min(400px, 100%); }
-.home-start { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 52px; font-size: 15px; padding: 14px 18px; }
+.home-start { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: fit-content; min-width: 176px; max-width: 100%; min-height: 48px; font-size: 15px; padding: 12px 18px; }
 .home-progress { margin: 12px 0 0; color: #5a6c4e; font-size: 12px; line-height: 1.5; }
 .home-preview { width: 100%; margin: 0; }
 .home-preview-grid { display: grid; grid-template-columns: repeat(var(--preview-size, 3), minmax(0, 1fr)); grid-template-rows: repeat(var(--preview-size, 3), minmax(0, 1fr)); width: 100%; aspect-ratio: 1; border: 1px solid #dce2d6; border-radius: 24px; overflow: hidden; background: #fff; box-shadow: 0 12px 36px #36512b08; }
