@@ -468,6 +468,7 @@ function getLineProgress(day) {
 function renderLineCollection(day) {
   const { lines, next, recommendation, collected } = getLineProgress(day);
   elements.lineCollection.style.setProperty("--line-count", lines.length);
+  elements.lineCollection.style.setProperty("--mobile-line-columns", lines.length / 2);
   elements.lineCollection.innerHTML = lines.map((line) => {
     const complete = line.remaining === 0;
     const angle = line.key.startsWith("col") ? 90 : line.key === "diag-main" ? 45 : line.key === "diag-anti" ? -45 : 0;
