@@ -6,13 +6,13 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
-function app(savedDays = {}) {
+function app(savedDays = {}, preferredSize = 3) {
   let clock = "2026-12-07T12:00:00";
   class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [clock])); }
     static now() { return new Date(clock).getTime(); }
   }
-  const values = new Map([["day-grid-v1", JSON.stringify(savedDays)]]);
+  const values = new Map([["day-grid-v1", JSON.stringify(savedDays)], ["day-grid-size-v1", String(preferredSize)]]);
   const node = () => ({
     value: "", disabled: false, hidden: false, innerHTML: "", textContent: "",
     selectionStart: 0, selectionEnd: 0,
@@ -183,4 +183,55 @@ test("deleting a task removes it immediately without a recovery prompt", () => {
   assert.equal(subject.read('loadDays()["2026-12-07"].cells[0].text'), "");
   assert.equal(subject.read("state.toast"), null);
   assert.equal(subject.read("state.toastTimer"), 0);
+});
+
+test("an empty square can switch to four cells and remember the choice", () => {
+  const subject = app();
+  assert.equal(subject.run("resizeSquare(2)"), true);
+  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 4);
+  assert.equal(subject.read("loadBoardSize()"), 2);
+  assert.equal(subject.read('ensureDay("2026-12-08").size'), 2);
+});
+
+test("four tasks fill the small square, create six lines, and open four spaces tomorrow", () => {
+  const subject = app({}, 2);
+  subject.run('for (let i = 0; i < 4; i++) addTaskToRandomCell(`Small task ${i}`);');
+  subject.run('for (let i = 0; i < 4; i++) toggleTaskDone(i, true);');
+  subject.run('addTaskToRandomCell("Fifth task"); deleteTask(0);');
+  const today = subject.read('ensureDay("2026-12-07")');
+  assert.equal(today.cells.length, 4);
+  assert.equal(today.completedTotal, 4);
+  assert.equal(today.linesClearedTotal, 6);
+  assert.equal(subject.read('countOpenSlots(ensureDay("2026-12-07"))'), 0);
+  subject.nextDay();
+  assert.equal(subject.read('countOpenSlots(ensureDay("2026-12-08"))'), 4);
+  assert.equal(subject.read('ensureDay("2026-12-08").linesClearedTotal'), 0);
+});
+
+test("changing size cannot discard tasks from a populated square", () => {
+  const subject = app({ "2026-12-07": board([task("Keep this task")]) });
+  assert.equal(subject.run("resizeSquare(2)"), false);
+  const today = subject.read('ensureDay("2026-12-07")');
+  assert.equal(today.size, 3);
+  assert.equal(today.cells[0].text, "Keep this task");
+});
+
+test("four-cell carryover and nine-cell history keep their own line definitions", () => {
+  const subject = app({
+    "2026-12-05": board(Array.from({ length: 9 }, (_, i) => task(`Old ${i}`, true))),
+    "2026-12-06": { ...board([task("Read"), task("Run", true)]), size: 2 }
+  }, 2);
+  const today = subject.read('ensureDay("2026-12-07")');
+  assert.equal(today.cells.length, 4);
+  assert.equal(today.cells[0].text, "Read");
+  assert.equal(today.cells[1].text, "");
+  assert.equal(subject.read('ensureHistoricalDay("2026-12-05").linesClearedTotal'), 8);
+});
+
+test("deleting a library entry is saved immediately and leaves placed tasks intact", () => {
+  const subject = app({ "2026-12-07": board([task("Read 10 pages")]) });
+  subject.run('renderTemplates = () => {}; state.templates = [{ id: "read", text: "Read 10 pages" }]; removeTemplate("read");');
+  assert.deepEqual(subject.read("loadTemplates()"), []);
+  assert.equal(subject.read('ensureDay("2026-12-07").cells[0].text'), "Read 10 pages");
+  assert.equal(subject.read("state.toast"), null);
 });

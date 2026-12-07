@@ -1,10 +1,10 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
 const ONBOARDING_SEEN_KEY = "day-grid-onboarding-seen-v1";
+const BOARD_SIZE_KEY = "day-grid-size-v1";
 const HISTORY_RETENTION_DAYS = 21;
 const GRID_SIZE = 3;
 const GRID_CELLS = GRID_SIZE * GRID_SIZE;
-const LINE_DEFINITIONS = buildLineDefinitions(GRID_SIZE);
 let taskLayoutFrame = 0;
 let taskDetailTrigger = null;
 
@@ -28,7 +28,7 @@ const state = {
   toastTimer: 0,
   shouldFocusTaskEntry: false,
   editingTemplateId: "",
-  templateConfirmRemoveId: "",
+  preferredSize: loadBoardSize(),
   days: loadDays(),
   templates: loadTemplates()
 };
@@ -78,6 +78,8 @@ const elements = {
   toast: document.querySelector("#toast"),
   taskCardTemplate: document.querySelector("#taskCardTemplate")
 };
+elements.sizeButtons = [...document.querySelectorAll("[data-square-size]")];
+elements.sizeHint = document.querySelector(".square-size-hint");
 
 init();
 
@@ -122,6 +124,9 @@ function init() {
   });
   elements.taskEntry.addEventListener("keydown", handleTaskEntryKeydown);
   elements.templateForm.addEventListener("submit", handleTemplateSubmit);
+  elements.sizeButtons.forEach((button) => {
+    button.addEventListener("click", () => resizeSquare(Number(button.dataset.squareSize)));
+  });
   elements.viewTabs.forEach((button) => {
     button.addEventListener("click", () => {
       state.currentView = button.dataset.view;
@@ -151,6 +156,7 @@ function render() {
   elements.grid.dataset.size = String(day.size);
   renderOnboarding();
   renderViewState();
+  renderBoardSize(day);
   renderGrid(day);
   renderComposer(day);
   renderStats();
@@ -189,10 +195,55 @@ function renderViewState() {
   });
 }
 
+function getDaySize(day) {
+  return Number(day?.size) === 2 ? 2 : GRID_SIZE;
+}
+
+function getDayCellCount(day) {
+  return getDaySize(day) ** 2;
+}
+
+function loadBoardSize() {
+  try {
+    return Number(localStorage.getItem(BOARD_SIZE_KEY)) === 2 ? 2 : GRID_SIZE;
+  } catch {
+    return GRID_SIZE;
+  }
+}
+
+function renderBoardSize(day) {
+  const occupied = day.cells.some((task) => task.text.trim());
+  elements.sizeButtons.forEach((button) => {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.squareSize) === day.size));
+    button.disabled = occupied;
+    button.title = occupied ? "Change the size when your square is empty" : `Choose ${Number(button.dataset.squareSize) ** 2} tasks`;
+  });
+  elements.sizeHint.textContent = occupied
+    ? "The size stays fixed while there are tasks on your board."
+    : "Choose four or nine spaces before adding tasks.";
+}
+
+function resizeSquare(size) {
+  syncCurrentDay();
+  if (size !== 2 && size !== 3) return false;
+  const day = ensureDay(state.selectedDate);
+  if (day.cells.some((task) => task.text.trim())) return false;
+  state.preferredSize = size;
+  localStorage.setItem(BOARD_SIZE_KEY, String(size));
+  updateDay(state.selectedDate, (draft) => {
+    draft.size = size;
+    draft.cells = buildTasks(size ** 2);
+    draft.createdTotal = 0;
+    refreshDayMetrics(draft);
+  });
+  render();
+  return true;
+}
+
 function renderGrid(day) {
   elements.grid.innerHTML = "";
   const recommendation = getRecommendedTask(day);
-  const tasks = normalizeTasks(day.cells, GRID_CELLS);
+  const tasks = normalizeTasks(day.cells, getDayCellCount(day));
   const hasActiveTasks = tasks.some((task) => task.text.trim());
 
   tasks.forEach((task, index) => {
@@ -202,6 +253,7 @@ function renderGrid(day) {
     const doneBadge = node.querySelector(".task-done-badge");
     const removeButton = node.querySelector(".task-remove-button");
     const editButton = node.querySelector(".task-edit-button");
+    const completeButton = node.querySelector(".task-complete-button");
     const taskCopy = node.querySelector(".task-copy");
     const textDisplay = node.querySelector(".task-text-display");
     const textEditor = node.querySelector(".task-text-editor");
@@ -233,7 +285,7 @@ function renderGrid(day) {
     node.classList.toggle("is-suggested", isMoveTarget);
     node.classList.toggle("is-recommended", isRecommended);
     node.classList.toggle("is-editing", isEditing);
-    node.dataset.cellLabel = formatCellLabel(index);
+    node.dataset.cellLabel = formatCellLabel(index, day.size);
     node.dataset.cellIndex = String(index);
 
     checkbox.checked = task.done;
@@ -253,10 +305,18 @@ function renderGrid(day) {
       event.stopPropagation();
       openTaskDetail(task.text, editButton, index);
     });
+    completeButton.hidden = !hasText;
+    completeButton.disabled = !hasText;
+    completeButton.setAttribute("aria-pressed", String(Boolean(task.done)));
+    completeButton.setAttribute("aria-label", `${task.done ? "Undo completion" : "Mark done"}: ${task.text}`);
+    completeButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleTaskDone(index, !task.done);
+      elements.grid.querySelector(`[data-cell-index="${index}"] .task-complete-button`)?.focus();
+    });
     taskCopy.tabIndex = hasText ? 0 : -1;
     taskCopy.setAttribute("role", "button");
-    taskCopy.setAttribute("aria-pressed", String(Boolean(task.done && hasText)));
-    taskCopy.setAttribute("aria-label", hasText ? `Toggle task complete: ${task.text}` : `Task ${index + 1}`);
+    taskCopy.setAttribute("aria-label", hasText ? `Open task: ${task.text}` : `Task ${index + 1}`);
     textDisplay.textContent = task.text;
     textDisplay.title = task.text;
     textDisplay.hidden = isEditing || !hasText;
@@ -280,7 +340,7 @@ function renderGrid(day) {
     taskCopy.addEventListener("keydown", (event) => {
       if ((event.key === "Enter" || event.key === " ") && hasText && state.movingTaskIndex === -1 && !isEditing) {
         event.preventDefault();
-        toggleTaskDone(index, !task.done);
+        openTaskDetail(task.text, taskCopy, index);
       }
     });
 
@@ -322,8 +382,9 @@ function renderGrid(day) {
         && event.target !== checkmark
         && event.target !== textEditor
         && event.target !== editButton
+        && event.target !== completeButton
       ) {
-        toggleTaskDone(index, !task.done);
+        openTaskDetail(task.text, taskCopy, index);
       }
     });
 
@@ -338,7 +399,7 @@ function renderGrid(day) {
     empty.className = "grid-empty-state";
     empty.innerHTML = `
       <strong>Add your first task</strong>
-      <span>Three completed tasks in a row make a line.</span>
+      <span>${day.size === 2 ? "Two" : "Three"} completed tasks in a row make a line.</span>
     `;
     elements.grid.appendChild(empty);
   }
@@ -384,8 +445,8 @@ function renderComposer(day) {
   const linesCleared = getLinesClearedCount(day);
   const recommendation = getRecommendedTask(day);
   const isFull = openSlots === 0;
-  const movingTask = state.movingTaskIndex !== -1 ? normalizeTasks(day.cells, GRID_CELLS)[state.movingTaskIndex] : null;
-  const progress = getProgressCopy(tasksDone, linesCleared, recommendation);
+  const movingTask = state.movingTaskIndex !== -1 ? normalizeTasks(day.cells, getDayCellCount(day))[state.movingTaskIndex] : null;
+  const progress = getProgressCopy(tasksDone, linesCleared, recommendation, getDayCellCount(day));
 
   elements.progressMeta.textContent = progress.meta;
   elements.progressSummary.textContent = progress.summary;
@@ -748,14 +809,15 @@ function renderHistoryBoard(day) {
 
   const board = document.createElement("div");
   board.className = "history-board";
+  board.dataset.size = String(getDaySize(day));
 
-  normalizeTasks(day?.cells, GRID_CELLS).forEach((task, index) => {
+  normalizeTasks(day?.cells, getDayCellCount(day)).forEach((task, index) => {
     const cell = document.createElement("div");
     cell.className = "history-board-cell";
     cell.classList.toggle("is-done", task.done && task.text.trim());
     cell.classList.toggle("is-empty", !task.text.trim());
     cell.textContent = task.text || " ";
-    cell.setAttribute("data-cell", formatCellLabel(index));
+    cell.setAttribute("data-cell", formatCellLabel(index, day.size));
     board.appendChild(cell);
   });
 
@@ -975,7 +1037,7 @@ function addTaskToRandomCell(text, { source = "input", clearEntry = false } = {}
   }
 
   updateDay(state.selectedDate, (draft) => {
-    const nextCells = normalizeTasks(draft.cells, GRID_CELLS);
+    const nextCells = normalizeTasks(draft.cells, getDayCellCount(draft));
     nextCells[index] = { id: crypto.randomUUID(), text, done: false };
     draft.cells = nextCells;
     draft.createdTotal += 1;
@@ -997,7 +1059,7 @@ function addTaskToRandomCell(text, { source = "input", clearEntry = false } = {}
 
 function startMoveTask(index) {
   const day = ensureDay(state.selectedDate);
-  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const cells = normalizeTasks(day.cells, getDayCellCount(day));
 
   if (!cells[index]?.text?.trim() || countOpenSlots(day) === 0) {
     return;
@@ -1019,7 +1081,7 @@ function moveTaskToIndex(nextIndex) {
   }
 
   const day = ensureDay(state.selectedDate);
-  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const cells = normalizeTasks(day.cells, getDayCellCount(day));
   const previousIndex = state.movingTaskIndex;
   const previous = cells[previousIndex];
 
@@ -1028,7 +1090,7 @@ function moveTaskToIndex(nextIndex) {
   }
 
   updateDay(state.selectedDate, (draft) => {
-    const nextCells = normalizeTasks(draft.cells, GRID_CELLS);
+    const nextCells = normalizeTasks(draft.cells, getDayCellCount(draft));
     nextCells[nextIndex] = { ...previous };
     nextCells[previousIndex] = emptyTask();
     draft.cells = nextCells;
@@ -1050,7 +1112,7 @@ function toggleTaskDone(index, done) {
   let wonNow = false;
 
   updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const cells = normalizeTasks(day.cells, getDayCellCount(day));
     const previous = cells[index];
 
     if (!previous.text.trim()) {
@@ -1069,7 +1131,7 @@ function toggleTaskDone(index, done) {
   });
 
   if (gainedLines.length) {
-    triggerLineClearFeedback(flattenLineIndexes(gainedLines), gainedLines.length, wonNow);
+    triggerLineClearFeedback(flattenLineIndexes(gainedLines, getDaySize(ensureDay(state.selectedDate))), gainedLines.length, wonNow);
   }
 
   render();
@@ -1086,7 +1148,7 @@ function commitTaskText(index, previousText, nextText) {
   }
 
   updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const cells = normalizeTasks(day.cells, getDayCellCount(day));
     const previous = cells[index];
 
     if (!previous.text.trim()) {
@@ -1110,12 +1172,12 @@ function commitTaskText(index, previousText, nextText) {
 
 function deleteTask(index) {
   if (syncCurrentDay()) return;
-  if (!Number.isInteger(index) || index < 0 || index >= GRID_CELLS) {
+  const day = ensureDay(state.selectedDate);
+  if (!Number.isInteger(index) || index < 0 || index >= getDayCellCount(day)) {
     return;
   }
 
-  const day = ensureDay(state.selectedDate);
-  const previous = normalizeTasks(day.cells, GRID_CELLS)[index];
+  const previous = normalizeTasks(day.cells, getDayCellCount(day))[index];
 
   if (!previous.text.trim()) {
     return;
@@ -1127,7 +1189,7 @@ function deleteTask(index) {
   }
 
   updateDay(state.selectedDate, (day) => {
-    const cells = normalizeTasks(day.cells, GRID_CELLS);
+    const cells = normalizeTasks(day.cells, getDayCellCount(day));
     cells[index] = emptyTask();
     day.cells = cells;
     refreshDayMetrics(day);
@@ -1156,7 +1218,6 @@ function renderTemplates() {
   state.templates.forEach((template) => {
     const item = document.createElement("article");
     item.className = "template-item";
-    item.classList.toggle("confirming", state.templateConfirmRemoveId === template.id);
     const editing = state.editingTemplateId === template.id;
 
     const field = editing
@@ -1165,10 +1226,6 @@ function renderTemplates() {
     const actions = buildTemplateActions(template, editing);
 
     item.append(field, actions);
-
-    if (state.templateConfirmRemoveId === template.id) {
-      item.append(buildTemplateConfirm(template));
-    }
 
     elements.templateList.appendChild(item);
   });
@@ -1236,7 +1293,6 @@ function buildTemplateActions(template, editing) {
     }
 
     state.editingTemplateId = template.id;
-    state.templateConfirmRemoveId = "";
     renderTemplates();
   });
 
@@ -1246,44 +1302,11 @@ function buildTemplateActions(template, editing) {
   removeButton.setAttribute("aria-label", "Delete typical task");
   removeButton.textContent = "Remove";
   removeButton.addEventListener("click", () => {
-    state.templateConfirmRemoveId = state.templateConfirmRemoveId === template.id ? "" : template.id;
-    renderTemplates();
+    removeTemplate(template.id);
   });
 
   actions.append(addButton, editButton, removeButton);
   return actions;
-}
-
-function buildTemplateConfirm(template) {
-  const confirm = document.createElement("div");
-  confirm.className = "template-confirm";
-
-  const text = document.createElement("p");
-  text.textContent = "REMOVE THIS TASK?";
-
-  const actions = document.createElement("div");
-  actions.className = "template-confirm-actions";
-
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "template-confirm-cancel";
-  cancel.textContent = "CANCEL";
-  cancel.addEventListener("click", () => {
-    state.templateConfirmRemoveId = "";
-    renderTemplates();
-  });
-
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "template-confirm-remove";
-  remove.textContent = "REMOVE";
-  remove.addEventListener("click", () => {
-    removeTemplate(template.id);
-  });
-
-  actions.append(cancel, remove);
-  confirm.append(text, actions);
-  return confirm;
 }
 
 function saveTemplateEdit(id, nextText) {
@@ -1310,7 +1333,6 @@ function saveTemplateEdit(id, nextText) {
 
 function removeTemplate(id) {
   state.templates = state.templates.filter((template) => template.id !== id);
-  state.templateConfirmRemoveId = "";
   state.editingTemplateId = "";
   saveTemplates();
   renderTemplates();
@@ -1490,7 +1512,7 @@ function resolveCarryoverTask(taskId, action) {
       const openIndex = getOpenCellIndexes(day.cells)[0];
 
       if (openIndex !== undefined) {
-        const cells = normalizeTasks(day.cells, GRID_CELLS);
+        const cells = normalizeTasks(day.cells, getDayCellCount(day));
         cells[openIndex] = { id: crypto.randomUUID(), text: task.text, done: false };
         day.cells = cells;
         day.createdTotal += 1;
@@ -1566,10 +1588,16 @@ function ensureHistoricalDay(date) {
 }
 
 function createDefaultDay(date) {
+  const previous = buildPersistentCells(date);
+  const remaining = previous.filter((task) => task.text.trim());
+  const size = remaining.length > state.preferredSize ** 2 ? 3 : state.preferredSize;
+  const cells = previous.length === size ** 2
+    ? previous
+    : [...remaining, ...buildTasks(size ** 2)].slice(0, size ** 2);
   return normalizeDayData({
     boardVersion: 2,
-    size: GRID_SIZE,
-    cells: buildPersistentCells(date),
+    size,
+    cells,
     createdTotal: 0,
     completedTotal: 0,
     linesClearedTotal: 0,
@@ -1586,7 +1614,7 @@ function createDefaultDay(date) {
 function buildPersistentCells(date) {
   const previousDate = Object.keys(state.days).filter((key) => key < date).sort().at(-1);
   const previousDay = state.days[previousDate];
-  const cells = normalizeTasks(previousDay?.cells || previousDay?.tasks, GRID_CELLS)
+  const cells = normalizeTasks(previousDay?.cells || previousDay?.tasks, getDayCellCount(previousDay))
     .map((task) => task.text.trim() && !task.done ? { ...task } : emptyTask());
   // An older installation may still have unfinished tasks in its carryover dialog.
   for (const task of normalizeCarryoverPrompt(previousDay?.carryoverPrompt)?.tasks || []) {
@@ -1599,10 +1627,10 @@ function buildPersistentCells(date) {
 }
 
 function normalizeDayData(day) {
-  const normalizedCells = normalizeTasks(day?.cells || day?.tasks, GRID_CELLS);
+  const normalizedCells = normalizeTasks(day?.cells || day?.tasks, getDayCellCount(day));
   const normalized = {
     boardVersion: Number(day?.boardVersion) || 1,
-    size: GRID_SIZE,
+    size: getDaySize(day),
     cells: normalizedCells,
     createdTotal: Number.isFinite(Number(day?.createdTotal))
       ? Number(day.createdTotal)
@@ -1642,7 +1670,7 @@ function normalizeCarryoverPrompt(prompt) {
 }
 
 function refreshDayMetrics(day) {
-  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const cells = normalizeTasks(day.cells, getDayCellCount(day));
   const clearedLineKeys = getCompletedLineKeys(cells);
   day.cells = cells;
   day.completedTotal = cells.filter((task) => task.text.trim() && task.done).length;
@@ -1693,7 +1721,7 @@ function countOpenSlots(day) {
 }
 
 function getOpenCellIndexes(cells) {
-  return normalizeTasks(cells, GRID_CELLS)
+  return normalizeTasks(cells, cells?.length === 4 ? 4 : GRID_CELLS)
     .map((task, index) => (!task.text.trim() ? index : -1))
     .filter((index) => index >= 0);
 }
@@ -1703,7 +1731,7 @@ function getTasksDoneCount(day) {
     return 0;
   }
 
-  return normalizeTasks(day.cells, GRID_CELLS).filter((task) => task.text.trim() && task.done).length;
+  return normalizeTasks(day.cells, getDayCellCount(day)).filter((task) => task.text.trim() && task.done).length;
 }
 
 function getLinesClearedCount(day) {
@@ -1719,7 +1747,7 @@ function getClosedTasksForDay(day) {
     return [];
   }
 
-  return normalizeTasks(day.cells, GRID_CELLS)
+  return normalizeTasks(day.cells, getDayCellCount(day))
     .filter((task) => task.text.trim() && task.done)
     .map((task) => ({
       id: task.id || crypto.randomUUID(),
@@ -1740,14 +1768,14 @@ function resolveSelectedStatsDate(points) {
 }
 
 function getCompletedLineKeys(cells) {
-  return LINE_DEFINITIONS
+  return buildLineDefinitions(cells.length === 4 ? 2 : 3)
     .filter((line) => line.indexes.every((index) => cells[index].text.trim() && cells[index].done))
     .map((line) => line.key);
 }
 
-function flattenLineIndexes(lineKeys) {
+function flattenLineIndexes(lineKeys, size = GRID_SIZE) {
   return [...new Set(
-    LINE_DEFINITIONS
+    buildLineDefinitions(size)
       .filter((line) => lineKeys.includes(line.key))
       .flatMap((line) => line.indexes)
   )];
@@ -1758,16 +1786,16 @@ function getRecommendedTask(day) {
     return null;
   }
 
-  const cells = normalizeTasks(day.cells, GRID_CELLS);
+  const cells = normalizeTasks(day.cells, getDayCellCount(day));
   const candidates = new Map();
 
-  LINE_DEFINITIONS.forEach((line) => {
+  buildLineDefinitions(getDaySize(day)).forEach((line) => {
     const tasks = line.indexes.map((index) => ({ index, task: cells[index] }));
     const completed = tasks.filter((entry) => entry.task.text.trim() && entry.task.done);
     const active = tasks.filter((entry) => entry.task.text.trim() && !entry.task.done);
     const empty = tasks.filter((entry) => !entry.task.text.trim());
 
-    if (completed.length === 2 && active.length === 1 && empty.length === 0) {
+    if (completed.length === getDaySize(day) - 1 && active.length === 1 && empty.length === 0) {
       const candidate = active[0];
       const current = candidates.get(candidate.index) || { weight: 0, text: candidate.task.text };
       candidates.set(candidate.index, { weight: current.weight + 1, text: candidate.task.text });
@@ -1782,9 +1810,9 @@ function getRecommendedTask(day) {
   return { index, text: info.text, weight: info.weight };
 }
 
-function getProgressCopy(tasksDone, linesCleared, recommendation) {
+function getProgressCopy(tasksDone, linesCleared, recommendation, capacity = GRID_CELLS) {
   return {
-    meta: `${tasksDone} of 9 tasks completed`,
+    meta: `${tasksDone} of ${capacity} tasks completed`,
     summary: `${formatCountLabel(linesCleared, "line", "lines")} today`,
     detail: recommendation ? "One more task completes a line." : "Complete a row, column, or diagonal."
   };
@@ -1960,9 +1988,9 @@ function shuffleList(items) {
   return shuffled;
 }
 
-function formatCellLabel(index) {
-  const row = Math.floor(index / GRID_SIZE) + 1;
-  const column = ["A", "B", "C"][index % GRID_SIZE];
+function formatCellLabel(index, size = GRID_SIZE) {
+  const row = Math.floor(index / size) + 1;
+  const column = ["A", "B", "C"][index % size];
   return `${column}${row}`;
 }
 

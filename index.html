@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
-  <meta name="description" content="Square is a minimalist daily 3x3 task grid with line clears, task history, and a 21-day local record.">
+  <meta name="description" content="Square is a minimalist 2x2 or 3x3 task grid with line clears, task history, and a 21-day local record.">
   <meta name="theme-color" content="#f7f7f2">
   <meta name="application-name" content="Square">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,14 +22,21 @@
       <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close instructions">×</button>
       <p class="onboarding-kicker">How It Works</p>
       <h1 id="onboardingTitle">Your day, in a square.</h1>
+      <div class="onboarding-size">
+        <div class="square-size-picker" role="group" aria-label="Choose square size">
+          <button class="square-size-button" type="button" data-square-size="2" aria-pressed="false">2×2 · 4 tasks</button>
+          <button class="square-size-button" type="button" data-square-size="3" aria-pressed="true">3×3 · 9 tasks</button>
+        </div>
+        <p class="square-size-hint">Choose a size while your square is empty.</p>
+      </div>
         <div class="onboarding-steps">
         <div class="onboarding-step">
           <strong>1. Add a task</strong>
-          <p>Add up to nine tasks. Unfinished tasks stay until you complete them.</p>
+          <p>Fill your four or nine spaces. Unfinished tasks stay until you complete them.</p>
         </div>
         <div class="onboarding-step">
           <strong>2. Complete tasks</strong>
-          <p>Tap a task to mark it done. It stays on today's board.</p>
+          <p>Press Done on a task. It stays on today's board until tomorrow.</p>
         </div>
         <div class="onboarding-step">
           <strong>3. Clear a line</strong>
@@ -65,6 +72,10 @@
             <div class="progress-copy progress-copy-mobile">
               <p id="mobileProgressMeta" class="progress-meta">0 of 9 tasks completed</p>
               <p id="mobileProgressSummary" class="progress-summary">0 lines today</p>
+            </div>
+            <div class="square-size-picker" role="group" aria-label="Square size">
+              <button class="square-size-button" type="button" data-square-size="2" aria-pressed="false">2×2</button>
+              <button class="square-size-button" type="button" data-square-size="3" aria-pressed="true">3×3</button>
             </div>
           </section>
           <section class="panel panel-main panel-grid">
@@ -181,11 +192,12 @@
 
   <template id="taskCardTemplate">
     <div class="task-cell">
-      <input type="checkbox" class="task-check">
-      <label class="checkmark"></label>
+      <input type="checkbox" class="task-check" aria-hidden="true" tabindex="-1">
+      <label class="checkmark" aria-hidden="true"></label>
       <span class="task-done-badge">DONE</span>
       <button class="task-remove-button" type="button" aria-label="Remove task">×</button>
       <button class="task-edit-button" type="button" aria-label="Edit task" hidden>✎</button>
+      <button class="task-complete-button" type="button" hidden>Done</button>
       <div class="task-copy">
         <div class="task-text-display"></div>
         <textarea class="task-text-editor" maxlength="120" rows="3" spellcheck="false" hidden></textarea>
