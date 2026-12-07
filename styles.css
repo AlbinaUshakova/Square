@@ -3082,7 +3082,7 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
 }
 @media (max-width: 599px) and (max-height: 520px) {
   .home-layout { padding-block: 6px; }
-  .home-wordmark { margin-bottom: 8px; font-size: 14px; }
+  .home-wordmark { display: none; }
   .home-copy h1 { font-size: 32px; }
   .home-intro { margin: 10px 0 12px; font-size: 13px; line-height: 1.45; }
   .home-size-title { margin-bottom: 8px; }
