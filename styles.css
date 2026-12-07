@@ -2777,3 +2777,17 @@ h2 { font-size: 18px; font-weight: 600; }
   .task-complete-button { height: 32px; }
 }
 
+/* Keep the frequent action visible and group secondary actions in one menu. */
+.task-cell { padding-bottom: 44px; }
+.task-complete-button { left: 0; bottom: 0; width: 44px; height: 44px; font-size: 18px; }
+.task-menu-button { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; border: 0; border-radius: 0; padding: 0; background: transparent; color: #8b9487; font-size: 24px; line-height: 1; cursor: pointer; z-index: 3; }
+.task-menu-button:hover, .task-menu-button[aria-expanded="true"] { color: var(--ink); background: #25302708; }
+.task-actions-menu { position: fixed; width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 8px 28px #2530271a; z-index: 50; }
+.task-actions-menu button { display: block; width: 100%; min-height: 44px; border: 0; border-radius: 8px; padding: 10px 12px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; }
+.task-actions-menu button:hover, .task-actions-menu button:focus-visible { background: #eef3e9; }
+.task-actions-menu .task-action-delete { color: #a34236; }
+.task-actions-menu button:disabled { opacity: 0.4; cursor: default; background: transparent; }
+@container (max-width: 270px) {
+  .task-complete-button, .task-menu-button { width: 40px; height: 40px; }
+}
+

@@ -195,8 +195,7 @@
       <input type="checkbox" class="task-check" aria-hidden="true" tabindex="-1">
       <label class="checkmark" aria-hidden="true"></label>
       <span class="task-done-badge">DONE</span>
-      <button class="task-remove-button" type="button" aria-label="Remove task">×</button>
-      <button class="task-edit-button" type="button" aria-label="Edit task" hidden>✎</button>
+      <button class="task-menu-button" type="button" aria-label="Task actions" aria-haspopup="menu" aria-controls="taskActions" aria-expanded="false" hidden>⋯</button>
       <button class="task-complete-button" type="button" hidden>✓</button>
       <div class="task-copy">
         <div class="task-text-display"></div>
@@ -204,6 +203,11 @@
       </div>
     </div>
   </template>
+
+  <div id="taskActions" class="task-actions-menu" role="menu" aria-label="Task actions" hidden>
+    <button id="taskActionEdit" type="button" role="menuitem">Edit</button>
+    <button id="taskActionDelete" class="task-action-delete" type="button" role="menuitem">Delete</button>
+  </div>
 
   <script src="app.js"></script>
 </body>

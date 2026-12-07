@@ -5,8 +5,8 @@ const BOARD_SIZE_KEY = "day-grid-size-v1";
 const HISTORY_RETENTION_DAYS = 21;
 const GRID_SIZE = 3;
 const GRID_CELLS = GRID_SIZE * GRID_SIZE;
-let taskLayoutFrame = 0;
 let taskDetailTrigger = null;
+let taskMenuSelection = null;
 
 const state = {
   selectedDate: todayISO(),
@@ -49,6 +49,9 @@ const elements = {
   taskDetailForm: document.querySelector("#taskDetailForm"),
   taskDetailEditor: document.querySelector("#taskDetailEditor"),
   taskDetailCancel: document.querySelector("#taskDetailCancel"),
+  taskActions: document.querySelector("#taskActions"),
+  taskActionEdit: document.querySelector("#taskActionEdit"),
+  taskActionDelete: document.querySelector("#taskActionDelete"),
   dayPlanner: document.querySelector("#dayPlanner"),
   dayPlannerClose: document.querySelector("#dayPlannerClose"),
   dayPlannerList: document.querySelector("#dayPlannerList"),
@@ -139,10 +142,13 @@ function init() {
     if (!document.hidden) syncCurrentDay();
   });
   window.setInterval(syncCurrentDay, 30000);
-  if (typeof ResizeObserver === "function") {
-    new ResizeObserver(scheduleTaskTextLayout).observe(elements.grid);
-  }
-  window.addEventListener("resize", scheduleTaskTextLayout);
+  window.addEventListener("resize", () => closeTaskActions(false));
+  document.addEventListener("click", (event) => {
+    if (!elements.taskActions.contains(event.target) && !event.target.closest(".task-menu-button")) closeTaskActions(false);
+  });
+  elements.taskActionEdit.addEventListener("click", editTaskFromMenu);
+  elements.taskActionDelete.addEventListener("click", deleteTaskFromMenu);
+  elements.taskActions.addEventListener("keydown", handleTaskMenuKeydown);
   registerServiceWorker();
   if (!hasSeenOnboarding()) {
     state.onboardingContext = "initial";
@@ -152,6 +158,7 @@ function init() {
 }
 
 function render() {
+  closeTaskActions(false);
   const day = ensureDay(state.selectedDate);
   elements.grid.dataset.size = String(day.size);
   renderOnboarding();
@@ -165,7 +172,6 @@ function render() {
   renderTaskDetail();
   renderDayPlanner(day);
   renderToast();
-  scheduleTaskTextLayout();
 
   if (state.shouldFocusTaskEntry && !elements.taskEntry.disabled) {
     state.shouldFocusTaskEntry = false;
@@ -251,8 +257,7 @@ function renderGrid(day) {
     const checkbox = node.querySelector(".task-check");
     const checkmark = node.querySelector(".checkmark");
     const doneBadge = node.querySelector(".task-done-badge");
-    const removeButton = node.querySelector(".task-remove-button");
-    const editButton = node.querySelector(".task-edit-button");
+    const menuButton = node.querySelector(".task-menu-button");
     const completeButton = node.querySelector(".task-complete-button");
     const taskCopy = node.querySelector(".task-copy");
     const textDisplay = node.querySelector(".task-text-display");
@@ -295,15 +300,11 @@ function renderGrid(day) {
     checkbox.setAttribute("aria-label", hasText ? `Mark "${task.text}" as done` : `Task ${index + 1}: completed`);
     checkmark.setAttribute("for", checkbox.id);
 
-    removeButton.disabled = !hasText || task.done;
-    removeButton.dataset.cellIndex = String(index);
-    removeButton.setAttribute("aria-label", hasText ? `Remove task: ${task.text}` : "Remove task");
-    removeButton.title = task.done ? "This space opens tomorrow" : "Remove task";
-    editButton.hidden = !hasText;
-    editButton.setAttribute("aria-label", `Edit task: ${task.text}`);
-    editButton.addEventListener("click", (event) => {
+    menuButton.hidden = !hasText;
+    menuButton.setAttribute("aria-label", `Task actions: ${task.text}`);
+    menuButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      openTaskDetail(task.text, editButton, index);
+      openTaskActions(index, menuButton);
     });
     completeButton.hidden = !hasText;
     completeButton.disabled = !hasText;
@@ -330,11 +331,6 @@ function renderGrid(day) {
 
     checkbox.addEventListener("change", () => {
       toggleTaskDone(index, checkbox.checked);
-    });
-
-    removeButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      deleteTask(index);
     });
 
     taskCopy.addEventListener("keydown", (event) => {
@@ -377,11 +373,10 @@ function renderGrid(day) {
         hasText
         && !isEditing
         && state.movingTaskIndex === -1
-        && event.target !== removeButton
         && event.target !== checkbox
         && event.target !== checkmark
         && event.target !== textEditor
-        && event.target !== editButton
+        && event.target !== menuButton
         && event.target !== completeButton
       ) {
         openTaskDetail(task.text, taskCopy, index);
@@ -403,20 +398,6 @@ function renderGrid(day) {
     `;
     elements.grid.appendChild(empty);
   }
-}
-
-function scheduleTaskTextLayout() {
-  window.cancelAnimationFrame(taskLayoutFrame);
-  taskLayoutFrame = window.requestAnimationFrame(() => {
-    elements.grid.querySelectorAll(".task-cell:not(.is-empty)").forEach((cell) => {
-      const text = cell.querySelector(".task-text-display");
-      const expand = cell.querySelector(".task-edit-button");
-      if (text.hidden || !text.clientHeight || !text.clientWidth) return;
-      const overflows = text.scrollHeight > text.clientHeight + 1;
-      expand.title = overflows ? "Read or edit the full task" : "Edit task";
-      cell.classList.toggle("has-overflow", overflows);
-    });
-  });
 }
 
 function syncCurrentDay() {
@@ -965,6 +946,10 @@ function handleTaskEntryKeydown(event) {
 }
 
 function handleGlobalKeydown(event) {
+  if (event.key === "Escape" && taskMenuSelection) {
+    closeTaskActions();
+    return;
+  }
   if (event.key === "Tab" && state.selectedTaskDetail) {
     const controls = [...elements.taskDetail.querySelectorAll("button, textarea")].filter((control) => !control.disabled);
     const first = controls[0];
@@ -1436,7 +1421,67 @@ function closeHistoryDetail() {
   renderHistoryDetail();
 }
 
+function openTaskActions(index, trigger) {
+  if (syncCurrentDay()) return;
+  if (taskMenuSelection?.index === index) {
+    closeTaskActions();
+    return;
+  }
+  closeTaskActions(false);
+  const task = ensureDay(state.selectedDate).cells[index];
+  if (!task?.text.trim()) return;
+  taskMenuSelection = { index, trigger };
+  trigger.setAttribute("aria-expanded", "true");
+  elements.taskActionDelete.disabled = task.done;
+  elements.taskActionDelete.title = task.done ? "This space opens tomorrow" : "Delete task";
+  elements.taskActions.hidden = false;
+  const rect = trigger.getBoundingClientRect();
+  const menu = elements.taskActions.getBoundingClientRect();
+  const left = Math.max(8, Math.min(rect.right - menu.width, window.innerWidth - menu.width - 8));
+  const top = rect.top >= menu.height + 12 ? rect.top - menu.height - 4 : Math.min(rect.bottom + 4, window.innerHeight - menu.height - 8);
+  elements.taskActions.style.left = `${left}px`;
+  elements.taskActions.style.top = `${Math.max(8, top)}px`;
+  elements.taskActionEdit.focus();
+}
+
+function closeTaskActions(restoreFocus = true) {
+  const previous = taskMenuSelection;
+  elements.taskActions.hidden = true;
+  taskMenuSelection = null;
+  previous?.trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus && previous?.trigger.isConnected) previous.trigger.focus();
+}
+
+function editTaskFromMenu() {
+  const selection = taskMenuSelection;
+  if (!selection) return;
+  const task = ensureDay(state.selectedDate).cells[selection.index];
+  closeTaskActions(false);
+  openTaskDetail(task.text, selection.trigger, selection.index);
+}
+
+function deleteTaskFromMenu() {
+  const index = taskMenuSelection?.index;
+  closeTaskActions(false);
+  if (Number.isInteger(index)) deleteTask(index);
+}
+
+function handleTaskMenuKeydown(event) {
+  const items = [...elements.taskActions.querySelectorAll("button")].filter((button) => !button.disabled);
+  const index = items.indexOf(document.activeElement);
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+  }
+  if (event.key === "Home" || event.key === "End") {
+    event.preventDefault();
+    (event.key === "Home" ? items[0] : items.at(-1)).focus();
+  }
+  if (event.key === "Tab") closeTaskActions(false);
+}
+
 function openTaskDetail(text, trigger = null, index = -1) {
+  closeTaskActions(false);
   taskDetailTrigger = trigger;
   state.selectedTaskDetail = { text, index, date: state.selectedDate, id: ensureDay(state.selectedDate).cells[index]?.id };
   renderTaskDetail();
@@ -1451,7 +1496,7 @@ function closeTaskDetail() {
   if (taskDetailTrigger?.isConnected) {
     taskDetailTrigger.focus();
   } else if (Number.isInteger(index)) {
-    elements.grid.querySelector(`[data-cell-index="${index}"] .task-edit-button`)?.focus();
+    elements.grid.querySelector(`[data-cell-index="${index}"] .task-menu-button`)?.focus();
   }
   taskDetailTrigger = null;
 }
@@ -1479,7 +1524,7 @@ function saveTaskDetail(event) {
   } else {
     commitTaskText(draft.index, task.text, text);
   }
-  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-edit-button`)?.focus();
+  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-menu-button`)?.focus();
 }
 
 function closeDayPlanner() {
