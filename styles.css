@@ -3031,7 +3031,7 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
 .home-preview-check { position: absolute; left: 10px; bottom: 6px; color: #55773f; font-size: 14px; }
 .home-preview figcaption { margin: 18px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 @media (max-width: 760px) {
-  .home-layout { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 12px 4px 20px; }
+  .home-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 12px 4px; }
   .home-copy { width: 100%; }
   .home-wordmark { margin-bottom: 18px; font-size: 15px; }
   .home-copy h1 { max-width: none; font-size: clamp(38px, 9.8vw, 52px); }
@@ -3040,7 +3040,8 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
   .home-size-option { min-height: 72px; padding: 12px; gap: 10px; }
   .home-size-hint { margin-bottom: 14px; }
   .home-note { margin-top: 18px; }
-  .home-preview { max-width: 220px; justify-self: center; }
+  .home-preview { max-width: 180px; justify-self: center; }
+  .home-preview.is-existing { display: none; }
   .home-preview-grid { border-radius: 18px; }
   .home-preview-cell { font-size: 12px; padding: 8px 6px 18px; }
   .home-preview figcaption { margin-top: 12px; }

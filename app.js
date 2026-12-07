@@ -237,15 +237,16 @@ function getHomePreview(day) {
 
 function renderHome(day) {
   const hasTasks = day.cells.some((task) => task.text.trim());
-  const returning = hasTasks || hasStartedSquare();
+  const returning = getLaunchView(state.days, state.templates) === "tasks";
   elements.homeIntro.textContent = hasTasks
-    ? "Your tasks are right where you left them. Pick up where you want to begin."
-    : "A few things to do. A little progress to see. Finish a row, column, or diagonal to collect a line.";
+    ? "Your tasks are saved. Open your square to keep collecting today's lines."
+    : "Choose four or nine spaces. Add your tasks, then finish a row, column, or diagonal to collect a line.";
   elements.homeSizeTitle.textContent = hasTasks ? "Your square" : "Choose your square";
   elements.homeSizeHint.textContent = hasTasks
     ? "To change size, the square must be empty. Your current tasks stay in place."
     : "You can change the size while your square is empty.";
   elements.homeStart.innerHTML = `${returning ? "Open my square" : "Create my square"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
+  elements.homePreview.closest(".home-preview").classList.toggle("is-existing", hasTasks);
   elements.homeProgress.hidden = !hasTasks;
   elements.homeProgress.textContent = `Today · ${getTasksDoneCount(day)} of ${getDayCellCount(day)} tasks done · ${formatCountLabel(getLinesClearedCount(day), "line", "lines")}`;
   const { tasks, isExample } = getHomePreview(day);
