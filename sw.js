@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-line-design-v2";
+const CACHE_NAME = "square-cache-2026-12-07-home";
 const APP_ASSETS = [
   "./",
   "./index.html",

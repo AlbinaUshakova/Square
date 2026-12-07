@@ -1,6 +1,8 @@
 const STORAGE_KEY = "day-grid-v1";
 const TEMPLATE_STORAGE_KEY = "day-grid-templates-v1";
 const BOARD_SIZE_KEY = "day-grid-size-v1";
+const STARTED_KEY = "square-started-v1";
+const VIEW_HASHES = { home: "#home", tasks: "#square", stats: "#stats", templates: "#library" };
 const HISTORY_RETENTION_DAYS = 21;
 const GRID_SIZE = 3;
 const GRID_CELLS = GRID_SIZE * GRID_SIZE;
@@ -31,6 +33,13 @@ const state = {
 };
 
 const elements = {
+  homeStart: document.querySelector("#homeStart"),
+  homeIntro: document.querySelector("#homeIntro"),
+  homeSizeTitle: document.querySelector("#homeSizeTitle"),
+  homeSizeHint: document.querySelector("#homeSizeHint"),
+  homeProgress: document.querySelector("#homeProgress"),
+  homePreview: document.querySelector("#homePreview"),
+  homePreviewCaption: document.querySelector("#homePreviewCaption"),
   installButton: document.querySelector("#installButton"),
   historyDetail: document.querySelector("#historyDetail"),
   historyDetailClose: document.querySelector("#historyDetailClose"),
@@ -84,6 +93,8 @@ init();
 
 function init() {
   ensureDay(state.selectedDate);
+  state.currentView = getLaunchView(state.days, state.templates, window.location?.hash || "");
+  elements.homeStart.addEventListener("click", startSquare);
 
   elements.historyDetailClose.addEventListener("click", closeHistoryDetail);
   elements.taskDetailClose.addEventListener("click", closeTaskDetail);
@@ -125,8 +136,7 @@ function init() {
   });
   elements.viewTabs.forEach((button) => {
     button.addEventListener("click", () => {
-      state.currentView = button.dataset.view;
-      render();
+      navigateToView(button.dataset.view);
     });
   });
   elements.viewTabs.forEach((button, index) => {
@@ -136,8 +146,7 @@ function init() {
       event.preventDefault();
       const next = event.key === "Home" ? 0 : event.key === "End" ? elements.viewTabs.length - 1
         : (index + (event.key === "ArrowRight" ? 1 : -1) + elements.viewTabs.length) % elements.viewTabs.length;
-      state.currentView = elements.viewTabs[next].dataset.view;
-      render();
+      navigateToView(elements.viewTabs[next].dataset.view);
       elements.viewTabs[next].focus();
     });
   });
@@ -145,6 +154,10 @@ function init() {
     if (!elements.boardOptions.contains(event.target)) elements.boardOptions.open = false;
   });
   document.addEventListener("keydown", handleGlobalKeydown);
+  window.addEventListener("hashchange", () => {
+    const view = Object.keys(VIEW_HASHES).find((key) => VIEW_HASHES[key] === window.location.hash);
+    if (view) navigateToView(view);
+  });
   window.addEventListener("focus", syncCurrentDay);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncCurrentDay();
@@ -160,6 +173,7 @@ function render() {
   elements.grid.dataset.size = String(day.size);
   renderViewState();
   renderBoardSize(day);
+  renderHome(day);
   renderGrid(day);
   renderComposer(day);
   renderStats();
@@ -175,6 +189,85 @@ function render() {
       elements.taskEntry.focus();
     });
   }
+}
+
+function hasStartedSquare() {
+  try {
+    return localStorage.getItem(STARTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getLaunchView(days, templates, hash = "") {
+  const linkedView = Object.keys(VIEW_HASHES).find((key) => VIEW_HASHES[key] === hash);
+  if (linkedView) return linkedView;
+  const hasSavedWork = templates.length > 0 || Object.values(days).some((day) =>
+    day.cells?.some((task) => task.text?.trim()) || day.completedTotal > 0 || day.linesClearedTotal > 0
+  );
+  return hasStartedSquare() || hasSavedWork ? "tasks" : "home";
+}
+
+function navigateToView(view) {
+  if (!Object.hasOwn(VIEW_HASHES, view)) return;
+  state.currentView = view;
+  if (view === "tasks") {
+    try { localStorage.setItem(STARTED_KEY, "1"); } catch { /* The square remains usable if storage is unavailable. */ }
+  }
+  window.history?.replaceState(null, "", VIEW_HASHES[view]);
+  render();
+}
+
+function startSquare() {
+  syncCurrentDay();
+  navigateToView("tasks");
+  window.requestAnimationFrame(() => {
+    if (!elements.taskForm.hidden) elements.taskEntry.focus();
+    else elements.grid.querySelector('.task-copy[tabindex="0"]')?.focus();
+  });
+}
+
+function getHomePreview(day) {
+  const tasks = normalizeTasks(day.cells, getDayCellCount(day));
+  const isExample = !tasks.some((task) => task.text.trim());
+  if (!isExample) return { tasks, isExample };
+  const labels = ["Read", "Move", "Make"];
+  return { isExample, tasks: tasks.map((task, index) => ({ ...task, text: index < day.size ? labels[index] : "", done: index < day.size })) };
+}
+
+function renderHome(day) {
+  const hasTasks = day.cells.some((task) => task.text.trim());
+  const returning = hasTasks || hasStartedSquare();
+  elements.homeIntro.textContent = hasTasks
+    ? "Your tasks are right where you left them. Pick up where you want to begin."
+    : "A few things to do. A little progress to see. Finish a row, column, or diagonal to collect a line.";
+  elements.homeSizeTitle.textContent = hasTasks ? "Your square" : "Choose your square";
+  elements.homeSizeHint.textContent = hasTasks
+    ? "To change size, the square must be empty. Your current tasks stay in place."
+    : "You can change the size while your square is empty.";
+  elements.homeStart.innerHTML = `${returning ? "Open my square" : "Create my square"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
+  elements.homeProgress.hidden = !hasTasks;
+  elements.homeProgress.textContent = `Today · ${getTasksDoneCount(day)} of ${getDayCellCount(day)} tasks done · ${formatCountLabel(getLinesClearedCount(day), "line", "lines")}`;
+  const { tasks, isExample } = getHomePreview(day);
+  elements.homePreview.style.setProperty("--preview-size", day.size);
+  elements.homePreview.dataset.size = String(day.size);
+  elements.homePreview.innerHTML = "";
+  tasks.forEach((task) => {
+    const cell = document.createElement("div");
+    cell.className = `home-preview-cell${task.done ? " is-done" : ""}${!task.text ? " is-empty" : ""}`;
+    const text = document.createElement("span");
+    text.textContent = task.text || "·";
+    cell.appendChild(text);
+    if (task.done) {
+      const check = document.createElement("span");
+      check.className = "home-preview-check";
+      check.textContent = "✓";
+      cell.appendChild(check);
+    }
+    elements.homePreview.appendChild(cell);
+  });
+  elements.homePreview.setAttribute("aria-label", isExample ? `Example ${day.size} by ${day.size} square with one completed row` : `Your ${day.size} by ${day.size} square`);
+  elements.homePreviewCaption.textContent = isExample ? "An example: a completed row = one line." : "Your square, ready when you are.";
 }
 
 function renderViewState() {
@@ -1094,6 +1187,7 @@ function moveTaskToIndex(nextIndex) {
 
 function useTemplate(template) {
   state.currentView = "tasks";
+  window.history?.replaceState(null, "", VIEW_HASHES.tasks);
   addTaskToRandomCell(template.text, { source: "template" });
 }
 

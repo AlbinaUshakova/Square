@@ -276,3 +276,41 @@ test("the small square's six-line collection updates when completion is undone",
   assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).collected'), 3);
   assert.equal(subject.read('getLineProgress(ensureDay("2026-12-07")).recommendation.weight'), 3);
 });
+
+
+test("new users launch into Home while existing tasks and library users go straight to Square", () => {
+  const fresh = app();
+  assert.equal(fresh.read("getLaunchView(state.days, state.templates)"), "home");
+  const returning = app({ "2026-12-06": board([task("Keep my task")]) });
+  assert.equal(returning.read("getLaunchView(state.days, state.templates)"), "tasks");
+  assert.equal(fresh.read('getLaunchView({}, [{ id: "a", text: "Read" }])'), "tasks");
+});
+
+test("starting an empty square remembers the chosen size and skips Home on the next launch", () => {
+  const subject = app();
+  subject.run('state.currentView = "home"; resizeSquare(2); startSquare();');
+  assert.equal(subject.read("state.currentView"), "tasks");
+  assert.equal(subject.read("loadBoardSize()"), 2);
+  assert.equal(subject.read("getLaunchView(state.days, state.templates)"), "tasks");
+  assert.equal(subject.read('ensureDay("2026-12-07").cells.length'), 4);
+});
+
+test("Home and app sections have direct links that preserve saved tasks", () => {
+  const subject = app({ "2026-12-07": board([task("Keep my task")]) });
+  for (const [hash, view] of [["#home", "home"], ["#square", "tasks"], ["#stats", "stats"], ["#library", "templates"]]) {
+    assert.equal(subject.read(`getLaunchView(state.days, state.templates, ${JSON.stringify(hash)})`), view);
+  }
+  subject.run('navigateToView("home"); startSquare();');
+  assert.equal(subject.read('ensureDay("2026-12-07").cells[0].text'), "Keep my task");
+});
+
+test("the welcome example shows a line without inserting demo tasks into the real square", () => {
+  for (const size of [2, 3]) {
+    const subject = app({}, size);
+    const preview = subject.read('getHomePreview(ensureDay("2026-12-07"))');
+    assert.equal(preview.isExample, true);
+    assert.equal(preview.tasks.filter((item) => item.done).length, size);
+    assert.equal(subject.read('ensureDay("2026-12-07").cells.filter((item) => item.text).length'), 0);
+    assert.equal(subject.read('getLinesClearedCount(ensureDay("2026-12-07"))'), 0);
+  }
+});
