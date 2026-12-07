@@ -4,6 +4,7 @@
   "private": true,
   "description": "Square mobile wrapper setup via Capacitor.",
   "scripts": {
+    "test": "node --test scripts/board.test.mjs",
     "build:web": "node scripts/prepare-capacitor.mjs",
     "cap:sync": "npm run build:web && npx cap sync",
     "cap:open:ios": "npx cap open ios",
@@ -18,3 +19,4 @@
     "@capacitor/cli": "^7.2.0"
   }
 }
+

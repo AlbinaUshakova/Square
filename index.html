@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
   <meta name="description" content="Square is a minimalist daily 3x3 task grid with line clears, task history, and a 21-day local record.">
-  <meta name="theme-color" content="#f6ead9">
+  <meta name="theme-color" content="#f7f7f2">
   <meta name="application-name" content="Square">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -21,23 +21,23 @@
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
       <button id="onboardingDismiss" class="onboarding-dismiss" type="button" aria-label="Close instructions">×</button>
       <p class="onboarding-kicker">How It Works</p>
-      <h1 id="onboardingTitle">Fill the square. Win the day.</h1>
+      <h1 id="onboardingTitle">Your day, in a square.</h1>
         <div class="onboarding-steps">
         <div class="onboarding-step">
           <strong>1. Add a task</strong>
-          <p>Type a task and it lands in a random open cell.</p>
+          <p>Add up to nine tasks. Unfinished tasks stay until you complete them.</p>
         </div>
         <div class="onboarding-step">
           <strong>2. Complete tasks</strong>
-          <p>Tap anywhere on a task to mark it done. Completed cells change color.</p>
+          <p>Tap a task to mark it done. It stays on today's board.</p>
         </div>
         <div class="onboarding-step">
           <strong>3. Clear a line</strong>
-          <p>Complete any row, column, or diagonal. Completed tasks stay on the board.</p>
+          <p>Complete a row, column, or diagonal. Every line counts toward your day.</p>
         </div>
         <div class="onboarding-step">
-          <strong>4. Win the day</strong>
-          <p>Your first completed line wins the day. Keep going for extra lines.</p>
+          <strong>4. Make space tomorrow</strong>
+          <p>Completed tasks leave the board tomorrow. Add new tasks to those spaces.</p>
         </div>
       </div>
       <div class="onboarding-actions">
@@ -61,10 +61,10 @@
     <main class="app-views">
       <section class="view-panel active" data-view-panel="tasks" role="tabpanel" aria-labelledby="tasksTab">
         <div class="tasks-stack">
-          <section class="mobile-progress-strip" aria-hidden="true">
+          <section class="mobile-progress-strip" aria-label="Today's progress">
             <div class="progress-copy progress-copy-mobile">
-              <p id="mobileProgressMeta" class="progress-meta">0 tasks done</p>
-              <p id="mobileProgressSummary" class="progress-summary">1 line to win today</p>
+              <p id="mobileProgressMeta" class="progress-meta">0 of 9 tasks completed</p>
+              <p id="mobileProgressSummary" class="progress-summary">0 lines today</p>
             </div>
           </section>
           <section class="panel panel-main panel-grid">
@@ -81,12 +81,12 @@
               <p id="progressDetail" class="progress-detail">Complete any row, column, or diagonal.</p>
             </div>
             <form id="taskForm" class="task-form">
-              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="Type a task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
+              <input id="taskEntry" class="task-entry" type="text" maxlength="120" placeholder="What will you do?" aria-label="New task" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
               <button class="task-submit" type="submit">Add task</button>
             </form>
             <div id="taskFullState" class="task-full-state" hidden>
-              <strong>Square is full</strong>
-              <p>Complete or remove a task to open a cell.</p>
+              <strong>Your square is full</strong>
+              <p>Completed tasks make room for new ones tomorrow.</p>
             </div>
             <div id="taskSuggestions" class="task-suggestions" aria-live="polite"></div>
             <div id="taskPlacement" class="task-placement" aria-live="polite"></div>
@@ -169,7 +169,13 @@
         <h3 id="taskDetailTitle" class="history-detail-date">Task</h3>
         <button id="taskDetailClose" class="history-detail-close" type="button" aria-label="Close task details">×</button>
       </div>
-      <p id="taskDetailText" class="task-detail-text"></p>
+      <form id="taskDetailForm" class="task-detail-form">
+        <textarea id="taskDetailEditor" class="task-detail-editor" aria-label="Task text" maxlength="120" rows="5" required></textarea>
+        <div class="task-detail-actions">
+          <button id="taskDetailCancel" class="task-detail-cancel" type="button">Cancel</button>
+          <button class="task-submit" type="submit">Save changes</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -179,6 +185,7 @@
       <label class="checkmark"></label>
       <span class="task-done-badge">DONE</span>
       <button class="task-remove-button" type="button" aria-label="Remove task">×</button>
+      <button class="task-expand-button" type="button" aria-label="Edit task" hidden>✎</button>
       <div class="task-copy">
         <div class="task-text-display"></div>
         <textarea class="task-text-editor" maxlength="120" rows="3" spellcheck="false" hidden></textarea>
@@ -189,3 +196,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+

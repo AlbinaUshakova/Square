@@ -5,6 +5,8 @@ const HISTORY_RETENTION_DAYS = 21;
 const GRID_SIZE = 3;
 const GRID_CELLS = GRID_SIZE * GRID_SIZE;
 const LINE_DEFINITIONS = buildLineDefinitions(GRID_SIZE);
+let taskLayoutFrame = 0;
+let taskDetailTrigger = null;
 
 const state = {
   selectedDate: todayISO(),
@@ -45,7 +47,9 @@ const elements = {
   historyDetailList: document.querySelector("#historyDetailList"),
   taskDetail: document.querySelector("#taskDetail"),
   taskDetailClose: document.querySelector("#taskDetailClose"),
-  taskDetailText: document.querySelector("#taskDetailText"),
+  taskDetailForm: document.querySelector("#taskDetailForm"),
+  taskDetailEditor: document.querySelector("#taskDetailEditor"),
+  taskDetailCancel: document.querySelector("#taskDetailCancel"),
   dayPlanner: document.querySelector("#dayPlanner"),
   dayPlannerClose: document.querySelector("#dayPlannerClose"),
   dayPlannerList: document.querySelector("#dayPlannerList"),
@@ -86,6 +90,12 @@ function init() {
   elements.helpButton.addEventListener("click", openOnboarding);
   elements.historyDetailClose.addEventListener("click", closeHistoryDetail);
   elements.taskDetailClose.addEventListener("click", closeTaskDetail);
+  elements.taskDetailCancel.addEventListener("click", closeTaskDetail);
+  elements.taskDetailForm.addEventListener("submit", saveTaskDetail);
+  elements.taskDetailEditor.addEventListener("input", () => {
+    elements.taskDetailEditor.setCustomValidity("");
+    if (state.selectedTaskDetail) state.selectedTaskDetail.text = elements.taskDetailEditor.value;
+  });
   elements.dayPlannerClose.addEventListener("click", closeDayPlanner);
   elements.historyDetail.addEventListener("click", (event) => {
     if (event.target === elements.historyDetail) {
@@ -120,6 +130,15 @@ function init() {
     });
   });
   document.addEventListener("keydown", handleGlobalKeydown);
+  window.addEventListener("focus", syncCurrentDay);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncCurrentDay();
+  });
+  window.setInterval(syncCurrentDay, 30000);
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(scheduleTaskTextLayout).observe(elements.grid);
+  }
+  window.addEventListener("resize", scheduleTaskTextLayout);
   registerServiceWorker();
   if (!hasSeenOnboarding()) {
     state.onboardingContext = "initial";
@@ -141,6 +160,7 @@ function render() {
   renderTaskDetail();
   renderDayPlanner(day);
   renderToast();
+  scheduleTaskTextLayout();
 
   if (state.shouldFocusTaskEntry && !elements.taskEntry.disabled) {
     state.shouldFocusTaskEntry = false;
@@ -182,6 +202,7 @@ function renderGrid(day) {
     const checkmark = node.querySelector(".checkmark");
     const doneBadge = node.querySelector(".task-done-badge");
     const removeButton = node.querySelector(".task-remove-button");
+    const expandButton = node.querySelector(".task-expand-button");
     const taskCopy = node.querySelector(".task-copy");
     const textDisplay = node.querySelector(".task-text-display");
     const textEditor = node.querySelector(".task-text-editor");
@@ -219,12 +240,20 @@ function renderGrid(day) {
     checkbox.checked = task.done;
     checkbox.id = `task-check-${index}`;
     checkbox.disabled = !hasText;
+    checkbox.tabIndex = -1;
     checkbox.setAttribute("aria-label", hasText ? `Mark "${task.text}" as done` : `Task ${index + 1}: completed`);
     checkmark.setAttribute("for", checkbox.id);
 
-    removeButton.disabled = !hasText;
+    removeButton.disabled = !hasText || task.done;
     removeButton.dataset.cellIndex = String(index);
     removeButton.setAttribute("aria-label", hasText ? `Remove task: ${task.text}` : "Remove task");
+    removeButton.title = task.done ? "This space opens tomorrow" : "Remove task";
+    expandButton.hidden = !hasText;
+    expandButton.setAttribute("aria-label", `Edit task: ${task.text}`);
+    expandButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openTaskDetail(task.text, expandButton, index);
+    });
     taskCopy.tabIndex = hasText ? 0 : -1;
     taskCopy.setAttribute("role", "button");
     taskCopy.setAttribute("aria-pressed", String(Boolean(task.done && hasText)));
@@ -293,6 +322,7 @@ function renderGrid(day) {
         && event.target !== checkbox
         && event.target !== checkmark
         && event.target !== textEditor
+        && event.target !== expandButton
       ) {
         toggleTaskDone(index, !task.done);
       }
@@ -308,11 +338,46 @@ function renderGrid(day) {
     const empty = document.createElement("div");
     empty.className = "grid-empty-state";
     empty.innerHTML = `
-      <strong>Complete any 3 tasks in a line</strong>
-      <span>Win the day. Then keep going if you like.</span>
+      <strong>Add your first task</strong>
+      <span>Three completed tasks in a row make a line.</span>
     `;
     elements.grid.appendChild(empty);
   }
+}
+
+function scheduleTaskTextLayout() {
+  window.cancelAnimationFrame(taskLayoutFrame);
+  taskLayoutFrame = window.requestAnimationFrame(() => {
+    elements.grid.querySelectorAll(".task-cell:not(.is-empty)").forEach((cell) => {
+      const text = cell.querySelector(".task-text-display");
+      const expand = cell.querySelector(".task-expand-button");
+      if (text.hidden || !text.clientHeight || !text.clientWidth) return;
+      text.style.removeProperty("--task-font-size");
+      let size = parseFloat(window.getComputedStyle(text).fontSize);
+      // Fill the cell before shrinking, and keep long tasks readable at 12px.
+      while ((text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1) && size > 12) {
+        size = Math.max(12, size - 0.5);
+        text.style.setProperty("--task-font-size", `${size}px`);
+      }
+      const overflows = text.scrollHeight > text.clientHeight + 1;
+      expand.title = overflows ? "Read or edit the full task" : "Edit task";
+      cell.classList.toggle("has-overflow", overflows);
+    });
+  });
+}
+
+function syncCurrentDay() {
+  const date = todayISO();
+  if (state.selectedDate === date) return false;
+  state.selectedDate = date;
+  state.editingTaskIndex = -1;
+  state.movingTaskIndex = -1;
+  state.pendingUndoTask = null;
+  state.selectedTaskDetail = null;
+  state.lineClearPulse = [];
+  state.newTaskPulse = [];
+  render();
+  return true;
 }
 
 function renderComposer(day) {
@@ -332,16 +397,16 @@ function renderComposer(day) {
   elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "cell" : "cells"}`;
   elements.taskEntry.disabled = state.movingTaskIndex !== -1;
   elements.taskForm.querySelector(".task-submit").disabled = state.movingTaskIndex !== -1;
-  elements.taskEntry.placeholder = isFull ? "Square is full" : "Type a task";
+  elements.taskEntry.placeholder = isFull ? "Square is full" : "What will you do?";
   elements.composer.classList.toggle("is-compact-disabled", isFull);
   elements.taskForm.hidden = isFull;
   elements.taskFullState.hidden = !isFull;
   elements.openSlots.hidden = isFull;
   elements.taskHint.textContent = state.movingTaskIndex !== -1
-    ? "CHOOSE A NEW CELL"
+    ? "Choose a new space"
     : isFull
       ? ""
-      : "TASKS LAND IN A RANDOM OPEN CELL.";
+      : "Tasks go into an available space.";
   elements.taskHintTask.textContent = state.movingTaskIndex !== -1
     ? movingTask?.text || ""
     : "";
@@ -385,7 +450,7 @@ function renderStatsOverview() {
   elements.statsOverview.innerHTML = "";
 
   const summaries = [
-    { label: "Days won", value: countDaysWon(), tone: "is-primary", aria: formatCountLabel(countDaysWon(), "day won", "days won") },
+    { label: "Days with a line", value: countDaysWon(), tone: "is-primary", aria: formatCountLabel(countDaysWon(), "day", "days") },
     { label: "Lines cleared", value: countTotalLinesCleared(), tone: "is-secondary", aria: formatCountLabel(countTotalLinesCleared(), "line", "lines") },
     { label: "Tasks done", value: countTotalTasksDone(), tone: "is-tertiary", aria: formatCountLabel(countTotalTasksDone(), "task", "tasks") }
   ];
@@ -673,7 +738,7 @@ function renderTaskDetail() {
   elements.taskDetail.hidden = !isVisible;
   elements.taskDetail.classList.toggle("visible", isVisible);
   elements.taskDetail.setAttribute("aria-hidden", String(!isVisible));
-  elements.taskDetailText.textContent = isVisible ? state.selectedTaskDetail : "";
+  if (isVisible) elements.taskDetailEditor.value = state.selectedTaskDetail.text;
 }
 
 function renderHistoryBoard(day) {
@@ -877,6 +942,7 @@ function handleGlobalKeydown(event) {
 }
 
 function addTaskToRandomCell(text, { source = "input", clearEntry = false } = {}) {
+  syncCurrentDay();
   const day = ensureDay(state.selectedDate);
   const openIndexes = getOpenCellIndexes(day.cells);
 
@@ -968,6 +1034,7 @@ function useTemplate(template) {
 }
 
 function toggleTaskDone(index, done) {
+  if (syncCurrentDay()) return;
   let gainedLines = [];
   let wonNow = false;
 
@@ -998,6 +1065,8 @@ function toggleTaskDone(index, done) {
 }
 
 function commitTaskText(index, previousText, nextText) {
+  if (syncCurrentDay()) return;
+  if (ensureDay(state.selectedDate).cells[index]?.done && !nextText.trim()) return;
   const normalizedPrevious = previousText.trim();
   const normalizedNext = nextText.trim();
 
@@ -1029,6 +1098,7 @@ function commitTaskText(index, previousText, nextText) {
 }
 
 function deleteTask(index) {
+  if (syncCurrentDay()) return;
   if (!Number.isInteger(index) || index < 0 || index >= GRID_CELLS) {
     return;
   }
@@ -1037,6 +1107,11 @@ function deleteTask(index) {
   const previous = normalizeTasks(day.cells, GRID_CELLS)[index];
 
   if (!previous.text.trim()) {
+    return;
+  }
+
+  if (previous.done) {
+    showToast("This space opens tomorrow", "Completed tasks stay on today's board.");
     return;
   }
 
@@ -1384,14 +1459,45 @@ function closeHistoryDetail() {
   renderHistoryDetail();
 }
 
-function openTaskDetail(text) {
-  state.selectedTaskDetail = text;
+function openTaskDetail(text, trigger = null, index = -1) {
+  taskDetailTrigger = trigger;
+  state.selectedTaskDetail = { text, index, date: state.selectedDate, id: ensureDay(state.selectedDate).cells[index]?.id };
   renderTaskDetail();
+  elements.taskDetailEditor.setCustomValidity("");
+  elements.taskDetailEditor.focus();
 }
 
 function closeTaskDetail() {
   state.selectedTaskDetail = null;
   renderTaskDetail();
+  if (taskDetailTrigger?.isConnected) taskDetailTrigger.focus();
+  taskDetailTrigger = null;
+}
+
+function saveTaskDetail(event) {
+  event.preventDefault();
+  const draft = state.selectedTaskDetail;
+  if (!draft) return;
+  if (syncCurrentDay()) return;
+  const task = ensureDay(state.selectedDate).cells[draft.index];
+  if (draft.date !== state.selectedDate || task?.id !== draft.id) {
+    closeTaskDetail();
+    return;
+  }
+  const text = elements.taskDetailEditor.value.trim();
+  if (!text) {
+    elements.taskDetailEditor.setCustomValidity("Enter a task before saving.");
+    elements.taskDetailEditor.reportValidity();
+    return;
+  }
+  state.selectedTaskDetail = null;
+  taskDetailTrigger = null;
+  if (task.text.trim() === text) {
+    renderTaskDetail();
+  } else {
+    commitTaskText(draft.index, task.text, text);
+  }
+  elements.grid.querySelector(`[data-cell-index="${draft.index}"] .task-expand-button`)?.focus();
 }
 
 function closeDayPlanner() {
@@ -1462,6 +1568,28 @@ function ensureDay(date) {
   }
 
   const day = normalizeDayData(state.days[date]);
+  if (date === todayISO() && day.boardVersion < 2) {
+    const pending = day.carryoverPrompt?.tasks || (
+      day.createdTotal === 0 && day.cells.every((task) => !task.text.trim())
+        ? buildPersistentCells(date).filter((task) => task.text.trim())
+        : []
+    );
+    // Recover outstanding tasks from the old daily carryover prompt once.
+    const existing = new Set(day.cells.filter((task) => task.text.trim()).map((task) => task.text.trim().toLowerCase()));
+    pending.forEach((task) => {
+      if (existing.has(task.text.trim().toLowerCase())) return;
+      const index = day.cells.findIndex((cell) => !cell.text.trim());
+      if (index === -1) return;
+      day.cells[index] = { id: task.id || crypto.randomUUID(), text: task.text.trim(), done: false };
+      existing.add(task.text.trim().toLowerCase());
+    });
+    day.boardVersion = 2;
+    day.carryoverPrompt = null;
+    day.carryoverHandled = true;
+    refreshDayMetrics(day);
+    state.days[date] = day;
+    saveDays();
+  }
   state.days[date] = day;
   return day;
 }
@@ -1471,11 +1599,10 @@ function ensureHistoricalDay(date) {
 }
 
 function createDefaultDay(date) {
-  const carryoverPrompt = buildCarryoverPrompt(date);
-
   return normalizeDayData({
+    boardVersion: 2,
     size: GRID_SIZE,
-    cells: buildTasks(GRID_CELLS),
+    cells: buildPersistentCells(date),
     createdTotal: 0,
     completedTotal: 0,
     linesClearedTotal: 0,
@@ -1484,36 +1611,22 @@ function createDefaultDay(date) {
     everWon: false,
     clearedLineKeys: [],
     completedArchive: [],
-    carryoverPrompt,
-    carryoverHandled: !carryoverPrompt
+    carryoverPrompt: null,
+    carryoverHandled: true
   });
 }
 
-function buildCarryoverPrompt(date) {
-  const previousDate = shiftISODate(date, -1);
+function buildPersistentCells(date) {
+  const previousDate = Object.keys(state.days).filter((key) => key < date).sort().at(-1);
   const previousDay = state.days[previousDate];
-
-  if (!previousDay) {
-    return null;
-  }
-
-  const remaining = normalizeTasks(previousDay.cells || previousDay.tasks, GRID_CELLS)
-    .filter((task) => task.text.trim() && !task.done)
-    .map((task) => ({ id: task.id || crypto.randomUUID(), text: task.text.trim() }));
-
-  if (!remaining.length) {
-    return null;
-  }
-
-  return {
-    sourceDate: previousDate,
-    tasks: remaining
-  };
+  return normalizeTasks(previousDay?.cells || previousDay?.tasks, GRID_CELLS)
+    .map((task) => task.text.trim() && !task.done ? { ...task } : emptyTask());
 }
 
 function normalizeDayData(day) {
   const normalizedCells = normalizeTasks(day?.cells || day?.tasks, GRID_CELLS);
   const normalized = {
+    boardVersion: Number(day?.boardVersion) || 1,
     size: GRID_SIZE,
     cells: normalizedCells,
     createdTotal: Number.isFinite(Number(day?.createdTotal))
@@ -1695,34 +1808,10 @@ function getRecommendedTask(day) {
 }
 
 function getProgressCopy(tasksDone, linesCleared, recommendation) {
-  if (linesCleared > 1) {
-    return {
-      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
-      summary: `${formatCountLabel(linesCleared, "line", "lines")} cleared`,
-      detail: "Your first cleared line wins the day. Extra lines are bonus."
-    };
-  }
-
-  if (linesCleared === 1) {
-    return {
-      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
-      summary: "Day won",
-      detail: "Keep going if you want to clear more lines."
-    };
-  }
-
-  if (recommendation) {
-    return {
-      meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
-      summary: "One task can complete a line",
-      detail: recommendation.text
-    };
-  }
-
   return {
-    meta: `${formatCountLabel(tasksDone, "task", "tasks")} done`,
-    summary: "1 line to win today",
-    detail: "Complete any row, column, or diagonal."
+    meta: `${tasksDone} of 9 tasks completed`,
+    summary: `${formatCountLabel(linesCleared, "line", "lines")} today`,
+    detail: recommendation ? "One more task completes a line." : "Complete a row, column, or diagonal."
   };
 }
 
@@ -1739,20 +1828,8 @@ function triggerLineClearFeedback(indexes, gainedCount, wonNow) {
     render();
   }, prefersReducedMotion() ? 160 : 420);
 
-  const title = wonNow
-    ? "DAY WON"
-    : gainedCount >= 3
-      ? "TRIPLE LINE"
-      : gainedCount === 2
-        ? "DOUBLE LINE"
-        : "LINE CLEARED";
-  const detail = wonNow
-    ? gainedCount >= 3
-      ? "TRIPLE LINE"
-      : gainedCount === 2
-        ? "DOUBLE LINE"
-        : "LINE CLEARED"
-    : "";
+  const title = `${formatCountLabel(gainedCount, "line", "lines")} completed`;
+  const detail = `${getLinesClearedCount(ensureDay(state.selectedDate))} lines today`;
 
   showToast(title, detail);
 }
@@ -1880,12 +1957,13 @@ function pruneDays() {
 
 function pruneStoredDays(days) {
   const entries = Object.entries(days);
+  const latestDate = Object.keys(days).sort().at(-1);
   const cutoff = new Date(`${todayISO()}T12:00:00`);
   cutoff.setDate(cutoff.getDate() - (HISTORY_RETENTION_DAYS - 1));
 
   return Object.fromEntries(
     entries
-      .filter(([date]) => new Date(`${date}T12:00:00`) >= cutoff)
+      .filter(([date]) => date === latestDate || new Date(`${date}T12:00:00`) >= cutoff)
       .map(([date, day]) => [date, normalizeDayData(day)])
   );
 }
@@ -1996,3 +2074,4 @@ function registerServiceWorker() {
 
   window.addEventListener("load", register, { once: true });
 }
+

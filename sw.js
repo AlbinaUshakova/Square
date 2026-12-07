@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-08-04-2";
+const CACHE_NAME = "square-cache-2026-12-07-responsive-board";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -71,3 +71,4 @@ self.addEventListener("fetch", (event) => {
       })
   );
 });
+
