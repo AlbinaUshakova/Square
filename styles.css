@@ -3078,7 +3078,7 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
 .home-layout { position: relative; isolation: isolate; }
 .home-layout::before { content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: 20px; pointer-events: none; background-image: linear-gradient(#748f5c12 1px, transparent 1px), linear-gradient(90deg, #748f5c12 1px, transparent 1px); background-size: 32px 32px; mask-image: radial-gradient(ellipse at center, #000 35%, transparent 78%); }
 .formula-base { display: inline-block; white-space: nowrap; }
-.home-formula sup { position: relative; top: -0.55em; margin-left: 0.08em; color: #648443; font-size: 0.48em; line-height: 0; vertical-align: baseline; }
+.home-formula sup { position: relative; top: -0.9em; margin-left: 0.08em; color: #648443; font-size: 0.48em; line-height: 0; vertical-align: baseline; }
 .home-current-size, .home-progress, .progress-meta, .square-size-button, .home-size-option small, .line-count { font-family: var(--font-math); }
 .home-progress, .progress-meta { letter-spacing: -0.035em; }
 .home-preview { position: relative; }
