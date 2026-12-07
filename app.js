@@ -36,7 +36,8 @@ const elements = {
   homeStart: document.querySelector("#homeStart"),
   homeIntro: document.querySelector("#homeIntro"),
   homeSizeTitle: document.querySelector("#homeSizeTitle"),
-  homeSizeHint: document.querySelector("#homeSizeHint"),
+  homeSizeOptions: document.querySelector("#homeSizeOptions"),
+  homeCurrentSize: document.querySelector("#homeCurrentSize"),
   homeProgress: document.querySelector("#homeProgress"),
   homePreview: document.querySelector("#homePreview"),
   homePreviewCaption: document.querySelector("#homePreviewCaption"),
@@ -238,17 +239,17 @@ function getHomePreview(day) {
 function renderHome(day) {
   const hasTasks = day.cells.some((task) => task.text.trim());
   const returning = getLaunchView(state.days, state.templates) === "tasks";
-  elements.homeIntro.textContent = hasTasks
-    ? "Your tasks are saved. Open your square to keep collecting today's lines."
-    : "Choose four or nine spaces. Add your tasks, then finish a row, column, or diagonal to collect a line.";
+  elements.homeIntro.textContent = "Complete a row, column, or diagonal to collect a line.";
+  elements.homeIntro.hidden = hasTasks;
+  elements.homeSizeTitle.hidden = hasTasks;
   elements.homeSizeTitle.textContent = hasTasks ? "Your square" : "Choose your square";
-  elements.homeSizeHint.textContent = hasTasks
-    ? "To change size, the square must be empty. Your current tasks stay in place."
-    : "You can change the size while your square is empty.";
-  elements.homeStart.innerHTML = `${returning ? "Open my square" : "Create my square"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
+  elements.homeSizeOptions.hidden = hasTasks;
+  elements.homeCurrentSize.hidden = !hasTasks;
+  elements.homeCurrentSize.textContent = `${day.size}×${day.size} · ${getDayCellCount(day)} tasks`;
+  elements.homeStart.innerHTML = `${returning ? "Open square" : "Start"} <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>`;
   elements.homePreview.closest(".home-preview").classList.toggle("is-existing", hasTasks);
   elements.homeProgress.hidden = !hasTasks;
-  elements.homeProgress.textContent = `Today · ${getTasksDoneCount(day)} of ${getDayCellCount(day)} tasks done · ${formatCountLabel(getLinesClearedCount(day), "line", "lines")}`;
+  elements.homeProgress.textContent = `${getTasksDoneCount(day)}/${getDayCellCount(day)} tasks done · ${formatCountLabel(getLinesClearedCount(day), "line", "lines")} today`;
   const { tasks, isExample } = getHomePreview(day);
   elements.homePreview.style.setProperty("--preview-size", day.size);
   elements.homePreview.dataset.size = String(day.size);
@@ -268,7 +269,8 @@ function renderHome(day) {
     elements.homePreview.appendChild(cell);
   });
   elements.homePreview.setAttribute("aria-label", isExample ? `Example ${day.size} by ${day.size} square with one completed row` : `Your ${day.size} by ${day.size} square`);
-  elements.homePreviewCaption.textContent = isExample ? "An example: a completed row = one line." : "Your square, ready when you are.";
+  elements.homePreviewCaption.hidden = !isExample;
+  elements.homePreviewCaption.textContent = "Example · 1 line collected";
 }
 
 function renderViewState() {
@@ -336,7 +338,6 @@ function renderGrid(day) {
   const nextLine = getLineProgress(day).next;
   const recommendation = getRecommendedTask(day);
   const tasks = normalizeTasks(day.cells, getDayCellCount(day));
-  const hasActiveTasks = tasks.some((task) => task.text.trim());
 
   tasks.forEach((task, index) => {
     const node = elements.taskCardTemplate.content.firstElementChild.cloneNode(true);
@@ -480,16 +481,6 @@ function renderGrid(day) {
 
   elements.grid.classList.toggle("line-cleared", state.lineClearPulse.length > 0);
   elements.grid.classList.toggle("selection-active", state.movingTaskIndex !== -1);
-
-  if (!hasActiveTasks) {
-    const empty = document.createElement("div");
-    empty.className = "grid-empty-state";
-    empty.innerHTML = `
-      <strong>Add your first task</strong>
-      <span>${day.size === 2 ? "Two" : "Three"} completed tasks in a row make a line.</span>
-    `;
-    elements.grid.appendChild(empty);
-  }
 }
 
 function syncCurrentDay() {
@@ -517,7 +508,7 @@ function renderComposer(day) {
   elements.progressMeta.textContent = progress.meta;
   elements.progressSummary.textContent = progress.summary;
   elements.mobileProgressMeta.textContent = progress.meta;
-  elements.mobileProgressSummary.innerHTML = `<span class="line-count">${linesCleared}</span><span class="line-count-label">${linesCleared === 1 ? "line" : "lines"}<br>today</span>`;
+  elements.mobileProgressSummary.innerHTML = `<span class="line-count">${linesCleared}</span><span class="line-count-label"><span>${linesCleared === 1 ? "line" : "lines"}</span><span>today</span></span>`;
   renderLineCollection(day);
   elements.progressDetail.textContent = isFull ? "" : progress.detail;
   elements.openSlots.textContent = `${openSlots} open ${openSlots === 1 ? "cell" : "cells"}`;
@@ -574,16 +565,18 @@ function renderLineCollection(day) {
   }).join("");
   elements.lineCollection.setAttribute("aria-label", `${collected} of ${lines.length} lines collected today`);
   const allCollected = collected === lines.length;
-  elements.lineHelp.textContent = allCollected ? "Every line. A full square."
+  const hasTasks = day.cells.some((task) => task.text.trim());
+  elements.lineHelp.textContent = !hasTasks ? "Add your first task" : allCollected ? "Every line. A full square."
     : recommendation ? `One task → ${formatCountLabel(recommendation.weight, "new line", "new lines")}`
     : next ? `${formatCountLabel(next.remaining, "task", "tasks")} to your ${collected ? "next" : "first"} line`
-    : collected ? "There are more lines to collect."
-    : "Your first line starts here.";
+    : collected ? "Add a task to keep building."
+    : "Add tasks to start a line.";
   elements.nextLineTask.textContent = allCollected ? "You made space for what matters."
     : recommendation ? recommendation.text
     : next ? next.completed ? "The closest line is highlighted on your square." : "Pick a row, column, or diagonal."
     : "Finish a row, column, or diagonal.";
   elements.nextLineTask.title = recommendation?.text || "";
+  elements.nextLineTask.classList.toggle("is-contextual", Boolean(recommendation || next?.completed || allCollected));
   elements.lineHelp.classList.toggle("is-close", Boolean(recommendation));
   elements.mobileProgressSummary.classList.toggle("is-celebrating", state.lineClearPulse.length > 0);
 }
@@ -835,9 +828,7 @@ function renderHistoryDetail() {
   state.selectedStatsDate = date;
 
   elements.historyDetailTitle.textContent = formatAccessibleDate(date);
-  elements.historyDetailMeta.textContent = day && linesCleared > 0
-    ? `${formatCountLabel(tasksDone, "task", "tasks")} done · ${formatCountLabel(linesCleared, "line", "lines")} · DAY WON`
-    : `${formatCountLabel(tasksDone, "task", "tasks")} done · ${formatCountLabel(linesCleared, "line", "lines")}`;
+  elements.historyDetailMeta.textContent = `${formatCountLabel(tasksDone, "task", "tasks")} done · ${formatCountLabel(linesCleared, "line", "lines")}`;
 
   renderHistoryBoard(day);
   elements.historyDetailList.innerHTML = "";
@@ -845,7 +836,7 @@ function renderHistoryDetail() {
   const status = document.createElement("p");
   status.className = "history-detail-status";
   status.textContent = linesCleared > 0
-    ? `DAY WON · ${formatCountLabel(linesCleared, "line", "lines")}`
+    ? `${formatCountLabel(linesCleared, "line", "lines")} collected`
     : "";
 
   if (linesCleared > 0) {
