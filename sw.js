@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-progress-wordmark";
+const CACHE_NAME = "square-cache-2026-12-07-progress-formula-icon";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -7,10 +7,10 @@ const APP_ASSETS = [
   "./styles.css",
   "./app.js",
   "./manifest.json",
-  "./assets/logo.png",
-  "./assets/icon-192.png",
-  "./assets/icon-512.png",
-  "./assets/apple-touch-icon.png"
+  "./assets/logo-formula.png",
+  "./assets/icon-formula-192.png",
+  "./assets/icon-formula-512.png",
+  "./assets/apple-touch-icon-formula.png"
 ];
 
 self.addEventListener("install", (event) => {
