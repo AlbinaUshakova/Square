@@ -3006,6 +3006,19 @@ button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms e
   .home-start { min-height: 48px; padding-block: 12px; }
 }
 
+/* Narrow computer windows keep the square beside the introduction. */
+@media (min-width: 600px) and (max-width: 900px) {
+  .app-shell:has([data-view-panel="home"].active) { width: min(920px, 100%); }
+  .app-shell:has([data-view-panel="home"].active) .topbar-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .home-layout { grid-template-columns: minmax(0, 1fr) minmax(180px, 34%); gap: 32px; min-height: 100%; align-items: center; align-content: center; padding: 24px 20px; }
+  .home-copy { display: block; width: 100%; }
+  .home-copy h1 { font-size: clamp(32px, 5.5vw, 44px); }
+  .home-setup { width: 100%; }
+  .home-preview, .home-preview.is-existing { display: block; width: 100%; max-width: 280px; justify-self: center; }
+  .home-preview-cell { font-size: 13px; }
+  .home-preview.is-existing::after { bottom: -10px; }
+}
+
 .line-count-label { display: flex; flex-direction: column; }
 /* Keep mobile progress in a single reading order, above the square. */
 @media (max-width: 900px) and (min-height: 501px) {
