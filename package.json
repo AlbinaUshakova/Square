@@ -2,13 +2,17 @@
   "name": "square-app",
   "version": "1.0.0",
   "private": true,
-  "description": "Square mobile wrapper setup via Capacitor.",
+  "description": "3\u00b2 Day \u2014 a local nine-task planner for web and iOS.",
   "scripts": {
     "test": "node --test scripts/board.test.mjs",
     "build:web": "node scripts/prepare-capacitor.mjs",
+    "ios:sync": "npm run build:web && cap sync ios",
+    "ios:check": "node scripts/check-ios-release.mjs",
+    "ios:build": "npm run ios:check && xcodebuild -workspace ios/App/App.xcworkspace -scheme Square -configuration Release -destination generic/platform=iOS -derivedDataPath app-store/build/DerivedData CODE_SIGNING_ALLOWED=NO build",
     "cap:sync": "npm run build:web && npx cap sync",
-    "cap:open:ios": "npx cap open ios",
-    "cap:open:android": "npx cap open android"
+    "cap:open:ios": "cap open ios",
+    "cap:open:android": "npx cap open android",
+    "ios:archive": "npm run ios:check && xcodebuild -workspace ios/App/App.xcworkspace -scheme Square -configuration Release -destination generic/platform=iOS -derivedDataPath app-store/build/DerivedData -archivePath app-store/build/ThreeSquaredDay.xcarchive archive"
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",
@@ -19,4 +23,3 @@
     "@capacitor/cli": "^7.2.0"
   }
 }
-

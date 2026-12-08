@@ -1,0 +1,42 @@
+name: iOS validation
+on:
+  push:
+    branches: [main, preview]
+    paths:
+      - '.github/workflows/ios-validation.yml'
+      - 'ios/**'
+      - 'scripts/**'
+      - 'app-store/ExportOptions.plist'
+      - '*.js'
+      - '*.html'
+      - '*.css'
+      - '*.json'
+      - 'assets/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify task mechanics
+        run: npm test
+      - name: Sync native iOS project
+        run: npm run ios:sync
+      - name: Validate and compile unsigned iOS app
+        run: npm run ios:build

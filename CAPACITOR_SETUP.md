@@ -1,39 +1,20 @@
-# Capacitor Setup
+# 3² Day native setup
 
-## What this does
-- keeps the existing web app unchanged
-- copies the static app into `dist/`
-- uses Capacitor as a native wrapper for iOS and Android
+The native iOS project already exists. Do not run `cap add ios` again.
 
-## Install
-```bash
-npm install
-```
-
-## Prepare web bundle
-```bash
-npm run build:web
-```
-
-## Create native projects
-```bash
-npx cap add ios
-npx cap add android
-```
-
-## Sync web changes into native projects
-```bash
-npm run cap:sync
-```
-
-## Open native projects
-```bash
+```sh
+npm ci
+npm test
+npm run ios:sync
+npm run ios:check
+npm run ios:build
 npm run cap:open:ios
-npm run cap:open:android
 ```
 
-## Next release work
-- generate native app icons and splash assets
-- test storage persistence inside the native wrapper
-- set App Privacy / Data Safety answers from the current local-only data model
-- build screenshots from real native runs, not the browser
+The shared scheme is `Square`; the displayed name is `3² Day`. The stable bundle ID is `com.albinaushakova.square`. The iOS deployment target is 14.0; release version is 1.0.0, build 1. Xcode 26 or later is required by Apple's current upload rules. Assets are bundled from `dist/`; never set `server.url` in a release configuration.
+
+`ios:check` verifies the source configuration, icon, privacy manifest, and equality of source/dist/native web assets. `ios:build` compiles without signing and does not produce an uploadable IPA. Native behavior still needs device or Simulator verification.
+
+If the CLI sync copies files and installs Pods but fails during its automatic Xcode clean, fix Xcode's local build-directory permissions. Do not interpret the partial sync as a successful build. After source-only web changes, `npm run build:web` followed by `npx --no-install cap copy ios` updates the bundle without changing dependencies. After any plugin/native dependency change, run the full sync successfully.
+
+For submission, follow [the release handoff](app-store/README.md). Android remains available in the repository but is outside this App Store release task.

@@ -39,6 +39,21 @@ function app(savedDays = {}, preferredSize = 3) {
 const task = (text, done = false) => ({ id: text, text, done });
 const board = (cells) => ({ boardVersion: 2, cells, createdTotal: cells.length });
 
+test("native iOS skips service workers and PWA install listeners", () => {
+  const subject = app();
+  subject.run('window.Capacitor = { isNativePlatform: () => true }; window.addEventListener = () => { throw new Error("Unexpected PWA listener"); };');
+  assert.equal(subject.run("isNativeApp()"), true);
+  subject.run("registerServiceWorker(); setupInstall();");
+});
+
+test("the browser keeps service-worker registration", () => {
+  const subject = app();
+  subject.run('let registrations = 0; navigator = { serviceWorker: { register: () => { registrations++; return Promise.resolve(); } } }; location = { protocol: "https:" }; document.readyState = "complete";');
+  assert.equal(subject.run("isNativeApp()"), false);
+  subject.run("registerServiceWorker();");
+  assert.equal(subject.run("registrations"), 1);
+});
+
 test("unfinished tasks persist in the same positions across a gap in visits", () => {
   const subject = app({ "2026-12-03": board([task("Read"), task("Run", true), task("Call")]) });
   const today = subject.read('ensureDay("2026-12-07")');

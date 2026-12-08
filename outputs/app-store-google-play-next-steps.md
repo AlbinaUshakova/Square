@@ -1,36 +1,5 @@
-# Square Native Release Next Steps
+# 3² Day release preparation
 
-## 1. Install Capacitor
-```bash
-npm install
-```
+The current iOS release instructions, open blockers, and validation results are maintained in [app-store/README.md](../app-store/README.md). Store metadata is in [metadata.en-US.json](../app-store/metadata.en-US.json); native screenshot requirements are in [screenshots.md](../app-store/screenshots.md).
 
-## 2. Build the web bundle for native wrappers
-```bash
-npm run build:web
-```
-
-## 3. Add native projects
-```bash
-npx cap add ios
-npx cap add android
-```
-
-## 4. Sync the current web app into native projects
-```bash
-npm run cap:sync
-```
-
-## 5. Open native IDE projects
-```bash
-npm run cap:open:ios
-npm run cap:open:android
-```
-
-## 6. Finish store packaging
-- native icons
-- splash screen assets
-- store screenshots
-- App Privacy form for Apple
-- Data Safety form for Google Play
-- final support and privacy URLs
+This preparation does not claim an uploaded, signed, or App Review-approved build.

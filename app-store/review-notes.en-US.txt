@@ -1,0 +1,16 @@
+3² Day is an offline personal task planner. No account, login credentials, subscription, or special permissions are required.
+
+Review flow on a fresh installation:
+1. Tap Start on Home. An empty 3 × 3 grid appears.
+2. Add three short tasks. The app offers available positions; tasks are placed in empty spaces.
+3. Tap a task's text to edit it. Use its checkmark to complete it.
+4. Fill and complete a row, column, or diagonal to collect a line. Nine completed tasks produce all eight lines.
+5. Open Stats to see today's progress and recent day history. Tap a day for its square.
+6. Open Library to save reusable task text.
+7. On Home, Support and Privacy open bundled pages and include a link back to the app.
+
+Completed tasks intentionally remain on today's board; their places reopen the next calendar day. Unfinished tasks carry over. A deleted unfinished task frees its space immediately. The app checks the local calendar day when reopened and while active.
+
+All screens and assets are bundled with the app. Task data stays in the local WKWebView store. There is no backend, analytics SDK, advertising, tracking, or account system. The website and installed app use separate stores. The stable internal bundle ID retains the original project name Square.
+
+Contact: madebyalbi@gmail.com

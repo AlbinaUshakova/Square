@@ -83,6 +83,7 @@ const elements = {
 init();
 
 function init() {
+  document.documentElement.classList.toggle("native-app", isNativeApp());
   ensureDay(state.selectedDate);
   state.currentView = getLaunchView(state.days, state.templates, window.location?.hash || "");
   elements.homeStart.addEventListener("click", startSquare);
@@ -2046,7 +2047,7 @@ function formatAccessibleDate(date) {
 }
 
 function registerServiceWorker() {
-  if (!("serviceWorker" in navigator) || location.protocol === "file:") {
+  if (isNativeApp() || !("serviceWorker" in navigator) || location.protocol === "file:") {
     return;
   }
 
@@ -2064,6 +2065,7 @@ function registerServiceWorker() {
 
 
 function setupInstall() {
+  if (isNativeApp()) return;
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installPrompt = event;
@@ -2080,4 +2082,8 @@ function setupInstall() {
     elements.installButton.hidden = true;
     await prompt.prompt();
   });
+}
+
+function isNativeApp() {
+  return window.Capacitor?.isNativePlatform?.() === true;
 }

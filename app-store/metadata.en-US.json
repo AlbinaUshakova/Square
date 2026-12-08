@@ -1,0 +1,18 @@
+{
+  "name": "3² Day",
+  "subtitle": "Nine tasks. One square.",
+  "primaryLocale": "en-US",
+  "category": "PRODUCTIVITY",
+  "version": "1.0.0",
+  "build": "1",
+  "price": "Free",
+  "bundleId": "com.albinaushakova.square",
+  "sku": "three-squared-day-ios",
+  "supportUrl": "https://squared-daily.vercel.app/support.html",
+  "privacyPolicyUrl": "https://squared-daily.vercel.app/privacy.html",
+  "marketingUrl": "https://squared-daily.vercel.app/",
+  "supportEmail": "madebyalbi@gmail.com",
+  "keywords": "planner,focus,productivity,todo,checklist,grid,offline,bingo,routine,organize,progress",
+  "promotionalText": "Make progress visible. Plan up to nine tasks, collect lines as you finish them, and keep going tomorrow.",
+  "description": "Nine tasks. One square. A little more progress, one line at a time.\n\n3² Day gives your day a simple 3 × 3 task grid. Add what matters, check off what you finish, and collect a line when you complete a row, column, or diagonal. There are eight lines to collect.\n\nKEEP YOUR MOMENTUM\nUnfinished tasks stay for tomorrow. Completed tasks keep their places today, then free up space the next day. You do not need to rebuild your list every morning.\n\nMAKE THE SQUARE YOURS\nTap a task to edit it. Use the checkmark to mark it done and the trash icon to remove an unfinished task. Save tasks you use often in your Library.\n\nSEE YOUR PROGRESS\nView daily line counts, completed tasks, and up to 21 days of history. Open a past day to see its square.\n\nA QUIET PLACE TO FOCUS\nWorks offline, without an account, ads, or subscriptions. Your tasks stay on your device. The app and website have separate storage and do not sync.\n\nThree squared is nine. Your day, in nine spaces."
+}

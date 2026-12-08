@@ -1,4 +1,4 @@
-const CACHE_NAME = "square-cache-2026-12-07-progress-formula-layout";
+const CACHE_NAME = "square-cache-2026-12-08-three-squared-ios";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -7,10 +7,10 @@ const APP_ASSETS = [
   "./styles.css",
   "./app.js",
   "./manifest.json",
-  "./assets/logo-formula.png",
-  "./assets/icon-formula-192.png",
-  "./assets/icon-formula-512.png",
-  "./assets/apple-touch-icon-formula.png"
+  "./assets/logo-three-squared.png",
+  "./assets/icon-three-squared-192.png",
+  "./assets/icon-three-squared-512.png",
+  "./assets/apple-touch-icon-three-squared.png"
 ];
 
 self.addEventListener("install", (event) => {
