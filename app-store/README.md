@@ -19,13 +19,16 @@ Prepared December 8, 2026. **Not uploaded and not ready to submit yet.**
 - `npm run build:web` and native asset copying completed. Source, dist, and native bundle hashes matched in `npm run ios:check`.
 - iOS property lists and Xcode project passed `plutil -lint`.
 - `xcodebuild -list -json -project ios/App/App.xcodeproj` recognized the project, App target, and Square scheme.
-- Xcode **26.3** is installed. This satisfies Apple's current Xcode 26 SDK baseline.
+- **Unsigned native iOS Release build succeeded in GitHub Actions**, using Xcode **26.6 / iOS SDK 26.5**. Full dependency sync, all 28 tests, source preflight, compilation, and bundle validation passed in [run 47993584072](https://github.com/AlbinaUshakova/Square/actions/runs/47993584072) for commit `9f8625346679ac9aa5e9d61223183a89f8f5e122`. The workflow is read-only and does not sign, upload, or publish the app.
+- Xcode **26.3** is installed locally; local build/Simulator services are restricted in this execution environment.
+- Preview browser checks passed at **390 × 844**, **820 × 700**, and **1440 × 900** for Home, plus Privacy at **320 × 568**. Grid and compact Start remained visible with no horizontal overflow. Support/Privacy return links worked. A fictional task was added, edited, completed, persisted across reload, and counted in Stats on an isolated preview origin. These are web checks, not native device QA.
+- CI emitted non-blocking warnings from Capacitor/Cordova's deprecated WKProcessPool API, an Xcode runner search path, and the existing CocoaPods embed-script dependency analysis. No compiler error was reported.
 
 ## Open blockers
 
 1. **Apple Developer Program membership is not active.** The account holder must enroll, verify identity, accept Apple's agreements, and pay Apple's membership charge. Do not purchase or accept agreements on the user's behalf.
 2. **Name availability is unconfirmed.** The user selected 3² Day. No exact app match was found in indexed web searches, but the public App Store search returned an error. Create the App Store Connect record to check whether Apple accepts this exact title and superscript character. This is not a trademark clearance or a reservation.
-3. **Native build and runtime are unverified.** Capacitor installed the local Pods and copied assets, but its automatic Xcode clean failed because this execution environment cannot write the default DerivedData folder or connect to CoreSimulatorService. A build with a project-local DerivedData path stopped with Xcode reporting that the workspace was not recognized; the separate project-list check succeeded. No successful native compile, signed archive, IPA, TestFlight upload, or device launch is claimed. Resolve the local Xcode environment and rerun the commands below.
+3. **Signing and native runtime are unverified.** The unsigned Release compilation succeeded on GitHub's Mac runner. Locally, Xcode cannot write its default DerivedData folder or connect to CoreSimulatorService, so no device/Simulator launch was verified here. A successful native compile is not a signed archive, IPA, TestFlight upload, or runtime test.
 4. **Real native screenshots and device QA are pending.** See the screenshot plan. Do not submit browser screenshots as if they were captured from the iOS app.
 5. **Account-holder fields are pending:** verified legal seller name, copyright holder, age-rating questionnaire confirmation, territories and EU trader disclosure where required. Do not infer these from a nickname or residency context.
 
